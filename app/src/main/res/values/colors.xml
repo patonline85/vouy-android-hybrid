@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bảng màu Zen Giấy Dó & Đỏ Đất đồng nhất 100% với vouy.io.vn -->
+    <color name="vouy_paper">#F9F7F2</color>
+    <color name="vouy_surface">#FFFFFF</color>
+    <color name="vouy_surface_variant">#F2ECE1</color>
+    <color name="vouy_ink">#5D2E2E</color>
+    <color name="vouy_ink_muted">#8A6C64</color>
+    <color name="vouy_clay">#8C4A4A</color>
+    <color name="vouy_clay_dark">#7A3E3E</color>
+    <color name="vouy_clay_soft">#1A8C4A4A</color>
+    <color name="vouy_divider">#268C4A4A</color>
+    <color name="vouy_success">#15803D</color>
+    <color name="vouy_danger">#B91C1C</color>
+    <color name="vouy_on_clay">#FFFFFF</color>
+    <color name="ic_launcher_background">#F9F7F2</color>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Vouy" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/vouy_clay</item>
+        <item name="colorOnPrimary">@color/vouy_on_clay</item>
+        <item name="colorSurface">@color/vouy_surface</item>
+        <item name="colorOnSurface">@color/vouy_ink</item>
+        <item name="android:colorBackground">@color/vouy_paper</item>
+        <item name="android:windowBackground">@color/vouy_paper</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Theme.Vouy.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/vouy_paper</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_vouy_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Vouy</item>
+    </style>
+</resources>

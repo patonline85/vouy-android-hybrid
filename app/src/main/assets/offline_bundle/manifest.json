@@ -1,0 +1,49 @@
+{
+  "id": "/",
+  "name": "Vô Úy Blog",
+  "short_name": "Vô Úy",
+  "description": "Vô Úy Blog Chia Sẻ Hành Trình Học Phật & Hệ Thống Công Cụ",
+  "start_url": "/index.html?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "portrait-primary",
+  "background_color": "#F9F7F2",
+  "theme_color": "#8C4A4A",
+  "lang": "vi",
+  "categories": ["education", "lifestyle", "utilities"],
+  "icons": [
+    {
+      "src": "/logo.png?v=3",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Bảng Tin",
+      "short_name": "Bảng Tin",
+      "url": "/index.html?page=thoitiet.html",
+      "icons": [{ "src": "/logo.png?v=3", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Lịch Lễ Phật",
+      "short_name": "Lịch Âm",
+      "url": "/index.html?page=licham.html",
+      "icons": [{ "src": "/logo.png?v=3", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Trợ Lý Ảo Vô Úy",
+      "short_name": "Trợ Lý Ảo",
+      "url": "/index.html?page=trolyao.html",
+      "icons": [{ "src": "/logo.png?v=3", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

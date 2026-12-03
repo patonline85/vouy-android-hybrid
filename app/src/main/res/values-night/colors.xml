@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bảng màu Zen Dark đồng nhất 100% với vouy-theme.css -->
+    <color name="vouy_paper">#1E1919</color>
+    <color name="vouy_surface">#2A2424</color>
+    <color name="vouy_surface_variant">#231D1D</color>
+    <color name="vouy_ink">#E8DCC4</color>
+    <color name="vouy_ink_muted">#B8A995</color>
+    <color name="vouy_clay">#D49090</color>
+    <color name="vouy_clay_dark">#8C4A4A</color>
+    <color name="vouy_clay_soft">#29D49090</color>
+    <color name="vouy_divider">#2EE8DCC4</color>
+    <color name="vouy_success">#4ADE80</color>
+    <color name="vouy_danger">#FDA4AF</color>
+    <color name="vouy_on_clay">#1E1919</color>
+    <color name="ic_launcher_background">#1E1919</color>
+</resources>

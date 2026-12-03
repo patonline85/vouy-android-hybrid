@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_radio"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_radio"
+        android:shortcutShortLabel="@string/nav_radio"
+        android:shortcutLongLabel="@string/shortcut_radio_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="vn.io.vouy.app"
+            android:targetClass="vn.io.vouy.app.ui.MainActivity"
+            android:data="https://radio.vouy.io.vn/" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_downloads"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_library"
+        android:shortcutShortLabel="@string/nav_library"
+        android:shortcutLongLabel="@string/shortcut_downloads_long">
+        <intent
+            android:action="vn.io.vouy.app.ACTION_OPEN_DOWNLOADS"
+            android:targetPackage="vn.io.vouy.app"
+            android:targetClass="vn.io.vouy.app.ui.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_lich"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_practice"
+        android:shortcutShortLabel="@string/shortcut_lich_short"
+        android:shortcutLongLabel="@string/shortcut_lich_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="vn.io.vouy.app"
+            android:targetClass="vn.io.vouy.app.ui.MainActivity"
+            android:data="https://lich.vouy.io.vn/" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="shortcut_niemkinh"
+        android:enabled="true"
+        android:icon="@drawable/ic_nav_practice"
+        android:shortcutShortLabel="@string/shortcut_niemkinh_short"
+        android:shortcutLongLabel="@string/shortcut_niemkinh_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="vn.io.vouy.app"
+            android:targetClass="vn.io.vouy.app.ui.MainActivity"
+            android:data="https://niemkinh.vouy.io.vn/" />
+    </shortcut>
+</shortcuts>

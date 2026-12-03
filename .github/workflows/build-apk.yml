@@ -1,0 +1,173 @@
+name: Build Vô Úy Android Hybrid APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Tên phiên bản (VD: 1.0.0)"
+        required: false
+        default: "1.0.0"
+      version_code:
+        description: "Mã phiên bản số nguyên (VD: 1)"
+        required: false
+        default: "1"
+      publish_release:
+        description: "Tự động đăng file APK lên GitHub Releases"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-test:
+    name: Test & Build Signed Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Resolve version metadata
+        id: version
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VER_NAME="${{ github.event.inputs.version_name }}"
+            VER_CODE="${{ github.event.inputs.version_code }}"
+          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VER_NAME="${GITHUB_REF_NAME#v}"
+            VER_CODE="${{ github.run_number }}"
+          else
+            VER_NAME="1.0.${{ github.run_number }}"
+            VER_CODE="${{ github.run_number }}"
+          fi
+          echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Building Vô Úy Android v${VER_NAME} (code ${VER_CODE})"
+
+      - name: Configure Firebase google-services.json (if secret provided)
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
+            echo "Decoding google-services.json from GitHub Secrets..."
+            echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+          else
+            echo "No GOOGLE_SERVICES_JSON secret configured yet — building cleanly without google-services plugin."
+          fi
+
+      - name: Prepare Android signing keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="${{ github.workspace }}/release.jks"
+          if [[ -n "$KEYSTORE_BASE64" ]]; then
+            echo "Using repository signing keystore from GitHub Secrets."
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            echo "KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "Generating ephemeral release keystore for direct APK install."
+            PASS="vouyhybrid2026"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$PASS" \
+              -keypass "$PASS" \
+              -alias "vouy" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Vouy Blog, OU=Mobile, O=Vouy, L=VN, S=VN, C=VN"
+            echo "KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=vouy" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run Unit Tests
+        shell: bash
+        run: |
+          gradle testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build Signed Release APK
+        shell: bash
+        run: |
+          gradle assembleRelease \
+            -PAPP_VERSION_NAME="${{ steps.version.outputs.name }}" \
+            -PAPP_VERSION_CODE="${{ steps.version.outputs.code }}" \
+            --no-daemon --stacktrace
+
+      - name: Prepare Release APK Output
+        id: apk
+        shell: bash
+        run: |
+          mkdir -p dist
+          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [[ -z "$APK_SRC" ]]; then
+            echo "Release APK not found!" >&2
+            exit 1
+          fi
+          APK_NAME="VoUy-Android-v${{ steps.version.outputs.name }}.apk"
+          cp "$APK_SRC" "dist/${APK_NAME}"
+          ls -lh "dist/${APK_NAME}"
+          echo "file=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoUy-Android-APK-v${{ steps.version.outputs.name }}
+          path: ${{ steps.apk.outputs.file }}
+          retention-days: 30
+
+      - name: Publish APK to GitHub Releases
+        if: github.ref_type == 'tag' || github.ref_name == 'main' || github.ref_name == 'master' || github.event.inputs.publish_release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.version.outputs.name }}"
+          TITLE="Vô Úy Android ${TAG}"
+          NOTES="Bản build chính thức **Vô Úy Android Hybrid** (\`vn.io.vouy.app\`).
+
+          ### Điểm nổi bật
+          - **Hiển thị Trang Chủ ngoại tuyến 100%**: Tự động đồng bộ snapshot \`index.html\` kèm bộ CSS/Font/Lịch Âm nội bộ (không phụ thuộc mạng).
+          - **Nghe Pháp Thoại chạy nền (Jetpack Media3 ExoPlayer)**: Ổn định khi tắt màn hình, điều khiển khóa màn hình & Bluetooth, tự nhớ vị trí nghe dở, Hẹn giờ tắt, Tốc độ phát 0.75x–2.0x.
+          - **Kho Quản Lý Pháp Thoại Đã Tải Về**: Tải nền (WorkManager), lọc chuyên mục, tìm kiếm, phát ngoại tuyến tự động, xuất ra \`Music/VoUy\`, chia sẻ MP3, quản lý dung lượng.
+          - **Biên tập Media Studio ổn định**: Hỗ trợ chọn đa tệp (\`.srt\`, audio, video, PDF) và xuất file \`blob:\` dung lượng lớn theo mảnh 512KB thẳng vào bộ nhớ máy.
+          - **Thông báo & Tu Học**: Nhắc Mùng 1 / Rằm / Lễ Phật LPĐSHV offline + hỗ trợ Thông báo Đẩy FCM (\`gemini-key-manager\`).
+          - **Thanh điều hướng 5 mục chuẩn Android** & đồng bộ Sáng/Tối tức thì theo thiết kế Vô Úy."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${{ steps.apk.outputs.file }}" --clobber
+          else
+            gh release create "$TAG" "${{ steps.apk.outputs.file }}" \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi

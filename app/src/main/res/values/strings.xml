@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vô Úy Blog</string>
+    <string name="nav_home">Trang Chủ</string>
+    <string name="nav_radio">Pháp Thoại</string>
+    <string name="nav_blog">Blog</string>
+    <string name="nav_practice">Tu Học</string>
+    <string name="nav_library">Thư Viện</string>
+
+    <string name="shortcut_radio_long">Nghe Pháp Thoại</string>
+    <string name="shortcut_downloads_long">Pháp Thoại Đã Tải Về</string>
+    <string name="shortcut_lich_short">Lịch Âm</string>
+    <string name="shortcut_lich_long">Lịch Âm Lễ Phật</string>
+    <string name="shortcut_niemkinh_short">Niệm Kinh</string>
+    <string name="shortcut_niemkinh_long">Tiện Ích Niệm Kinh</string>
+
+    <string name="offline_banner_text">Đang ở chế độ ngoại tuyến • Trang chủ &amp; Pháp thoại đã tải vẫn sẵn sàng</string>
+    <string name="press_back_again">Nhấn quay lại thêm lần nữa để thoát Vô Úy</string>
+</resources>

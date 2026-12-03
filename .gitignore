@@ -1,0 +1,13 @@
+*.apk
+*.aab
+*.jks
+*.keystore
+.gradle/
+.idea/
+build/
+app/build/
+local.properties
+app/google-services.json
+dist/
+captures/
+*.iml
