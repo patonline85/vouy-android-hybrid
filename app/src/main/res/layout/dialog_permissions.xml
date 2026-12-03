@@ -1,109 +1,643 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/permDialogRoot"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_sheet_top_rounded"
+    android:orientation="vertical">
 
+    <!-- Thanh kéo Bottom Sheet -->
+    <View
+        android:id="@+id/permHandle"
+        android:layout_width="40dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_pill_soft" />
+
+    <!-- Header Trung Tâm Cấp Quyền -->
     <LinearLayout
-        android:id="@+id/permDialogRoot"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="18dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp"
+        android:paddingBottom="14dp">
 
-        <TextView
-            android:id="@+id/tvPermHeading"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Cấp Quyền Cho Vô Úy"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/ivPermHeaderIcon"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_icon_badge"
+            android:contentDescription="Cấp quyền"
+            android:padding="9dp"
+            android:src="@drawable/ic_shield"
+            app:tint="@color/vouy_light_clay" />
 
-        <TextView
-            android:id="@+id/tvPermSubtitle"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="14dp"
-            android:text="Chạm từng mục để cấp quyền giúp Radio chạy nền, Thời tiết, Studio và Thông báo hoạt động trọn vẹn."
-            android:textColor="@color/vouy_light_ink_muted"
-            android:textSize="12sp" />
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/permRowNotification"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
+            <TextView
+                android:id="@+id/tvPermHeading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Trung Tâm Cấp Quyền"
+                android:textColor="@color/vouy_light_ink"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvPermSubtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="Chạm từng mục để Radio nền, Thời tiết &amp; Thông báo ổn định"
+                android:textColor="@color/vouy_light_ink_muted"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnPermClose"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="Thông báo (Radio nền, Tải file, Nhắc lịch)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/permRowLocation"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="Vị trí gần đúng (Thời tiết địa phương)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/permRowMic"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="Micro thu âm (Phòng Thu Studio)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/permRowStorage"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="Bộ nhớ &amp; Âm thanh (Đọc/Lưu Pháp Thoại ngoại tuyến)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/permRowStorageFolder"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="Thư mục lưu Pháp Thoại: Music/VoUy (Chạm để đổi)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/permRowAlarm"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="Báo thức chính xác (Nhắc Lịch Âm &amp; Niệm Kinh đúng giờ)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/permRowBattery"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="Miễn tối ưu pin (Chống tắt Radio khi khóa màn hình)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
+            android:contentDescription="Đóng"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_close"
+            app:tint="@color/vouy_light_ink_muted" />
     </LinearLayout>
-</ScrollView>
+
+    <View
+        android:id="@+id/permHeaderDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/vouy_divider" />
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:overScrollMode="ifContentScrolls">
+
+        <LinearLayout
+            android:id="@+id/permScrollContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="26dp">
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardPermList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/vouy_light_surface"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/vouy_divider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- 1. Thông báo -->
+                    <LinearLayout
+                        android:id="@+id/permRowNotification"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermNotif"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Thông báo"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_bell"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermNotifTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Thông báo"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermNotifSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Radio nền, tải tệp &amp; nhắc Lịch Âm"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermNotif"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Cấp quyền"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divPerm1"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 2. Vị trí GPS & Mạng -->
+                    <LinearLayout
+                        android:id="@+id/permRowLocation"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermLocation"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Vị trí"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_location"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermLocationTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Vị trí GPS &amp; Mạng"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermLocationSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Cập nhật thời tiết địa phương ở Trang Chủ"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermLocation"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Cấp quyền"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divPerm2"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 3. Micro thu âm -->
+                    <LinearLayout
+                        android:id="@+id/permRowMic"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermMic"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Micro"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_mic"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermMicTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Micro thu âm"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermMicSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Dùng khi thu âm tại Phòng Thu Studio"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermMic"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Cấp quyền"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divPerm3"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 4. Bộ nhớ & Âm thanh -->
+                    <LinearLayout
+                        android:id="@+id/permRowStorage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermStorage"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Bộ nhớ"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_download"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermStorageTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Bộ nhớ &amp; Âm thanh"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermStorageSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Đọc &amp; lưu tệp Pháp Thoại ngoại tuyến"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermStorage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Cấp quyền"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divPerm4"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 5. Thư mục lưu Pháp Thoại -->
+                    <LinearLayout
+                        android:id="@+id/permRowStorageFolder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermFolder"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Thư mục lưu"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_folder"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermFolderTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Thư mục lưu Pháp Thoại"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermFolderSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Music/VoUy (Bộ nhớ công khai)"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermFolder"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Đổi"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divPermAlarm"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 6. Báo thức chính xác (tự ẩn trên bản Google Play) -->
+                    <LinearLayout
+                        android:id="@+id/permRowAlarm"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermAlarm"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Báo thức chính xác"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_timer"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermAlarmTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Báo thức chính xác"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermAlarmSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Nhắc Lịch Âm &amp; Niệm Kinh đúng từng phút"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermAlarm"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Cấp quyền"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divPerm5"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 7. Miễn tối ưu pin -->
+                    <LinearLayout
+                        android:id="@+id/permRowBattery"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermBattery"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Pin nền"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_battery"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermBatteryTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Miễn tối ưu pin"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermBatterySub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Giữ Radio phát nền ổn định khi tắt màn hình"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermBattery"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Cấp quyền"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Hàng nút hành động cuối Bottom Sheet -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPermSystemSettings"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Cài đặt Android"
+                    android:textSize="12.5sp"
+                    app:cornerRadius="14dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPermDone"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Hoàn tất"
+                    android:textSize="12.5sp"
+                    app:cornerRadius="14dp" />
+            </LinearLayout>
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+</LinearLayout>

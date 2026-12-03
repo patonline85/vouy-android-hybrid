@@ -59,8 +59,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import kotlinx.coroutines.Job
@@ -129,6 +131,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var pendingNavCommand: Triple<String, String, String>? = null
     private var networkCallbackRegistered: Boolean = false
     private var permissionsDialogRefresh: (() -> Unit)? = null
+    private var settingsSheetRefresh: (() -> Unit)? = null
     private var swipeStartX: Float = 0f
     private var swipeStartY: Float = 0f
     private var isTrackingLeftSwipe: Boolean = false
@@ -180,7 +183,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
             fetchAndSendNativeLocation()
         }
-        permissionsDialogRefresh?.invoke()
+        refreshActiveSheets()
     }
 
     private val micPermissionLauncher = registerForActivityResult(
@@ -195,25 +198,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 req.deny()
             }
         }
-        permissionsDialogRefresh?.invoke()
+        refreshActiveSheets()
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
-        permissionsDialogRefresh?.invoke()
+        refreshActiveSheets()
     }
 
     private val storagePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        permissionsDialogRefresh?.invoke()
+        refreshActiveSheets()
         if (granted) {
             Toast.makeText(this, "Đã cấp quyền Bộ nhớ & Âm thanh", Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(
                 this,
-                "Chưa cấp quyền Bộ nhớ — bạn có thể bấm 'Cài đặt ứng dụng' để bật thủ công",
+                "Chưa cấp quyền Bộ nhớ — bạn có thể bấm 'Cài đặt Android' để bật thủ công",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -233,7 +236,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val label = "Thư mục: $folderName"
         VouyApplication.instance.downloadRepository.setCustomSafFolder(treeUri, label)
         renderFilteredDownloads()
-        permissionsDialogRefresh?.invoke()
+        refreshActiveSheets()
         Toast.makeText(this, "Đã chọn vị trí lưu mới: $label", Toast.LENGTH_LONG).show()
     }
 
@@ -345,7 +348,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         super.onResume()
         binding.mainWebView.onResume()
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
-        permissionsDialogRefresh?.invoke()
+        refreshActiveSheets()
         // Nếu người dùng bấm Back đóng Chrome Custom Tabs giữa chừng -> tắt loadingOverlay bên Web ngay
         val staleNonce = pendingAuthNonce
         val staleTarget = pendingAuthTarget
@@ -793,14 +796,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                         }
                         renderFilteredDownloads()
-                        permissionsDialogRefresh?.invoke()
+                        refreshActiveSheets()
                         dialog.dismiss()
                         Toast.makeText(this, "Bài tải mới sẽ lưu vào thư mục Music/VoUy", Toast.LENGTH_SHORT).show()
                     }
                     1 -> {
                         repo.setStorageMode(DownloadRepository.STORAGE_APP_PRIVATE)
                         renderFilteredDownloads()
-                        permissionsDialogRefresh?.invoke()
+                        refreshActiveSheets()
                         dialog.dismiss()
                         Toast.makeText(this, "Bài tải mới sẽ lưu vào bộ nhớ riêng ứng dụng", Toast.LENGTH_SHORT).show()
                     }
@@ -818,34 +821,136 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             .show()
     }
 
-    // A4 + Bug 4: Trung Tâm Quyền Vô Úy (Thông báo, Vị trí, Micro, Bộ nhớ & Thư mục lưu, Báo thức, Pin)
+    private fun refreshActiveSheets() {
+        permissionsDialogRefresh?.invoke()
+        settingsSheetRefresh?.invoke()
+    }
+
+    private fun configureVouyBottomSheet(sheet: BottomSheetDialog, scrollContent: View? = null) {
+        if (scrollContent != null) {
+            val baseBottom = scrollContent.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(scrollContent) { view, insets ->
+                val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, baseBottom + navBottom)
+                insets
+            }
+        }
+        sheet.setOnShowListener {
+            val bottomSheet = sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            bottomSheet?.setBackgroundColor(Color.TRANSPARENT)
+            if (bottomSheet != null) {
+                val behavior = BottomSheetBehavior.from(bottomSheet)
+                behavior.state = BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+            }
+        }
+    }
+
+    private fun styleVouySwitch(sw: MaterialSwitch, isDark: Boolean) {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
+        val offTrack = Color.parseColor(if (isDark) "#3A3131" else "#E6DDD3")
+        val offThumb = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val offStroke = Color.parseColor(if (isDark) "#4CE8DCC4" else "#388C4A4A")
+
+        sw.thumbTintList = ColorStateList(states, intArrayOf(onClayColor, offThumb))
+        sw.trackTintList = ColorStateList(states, intArrayOf(clayColor, offTrack))
+        sw.trackDecorationTintList = ColorStateList(states, intArrayOf(Color.TRANSPARENT, offStroke))
+    }
+
+    private fun countGrantedPermissions(): Pair<Int, Int> {
+        val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val locGranted = NativeLocationHelper.hasAnyLocationPermission(this)
+        val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val storageGranted = isStoragePermissionGranted()
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
+
+        val checks = mutableListOf(notifGranted, locGranted, micGranted, storageGranted, batteryExempt)
+        if (!BuildConfig.IS_PLAY_STORE) {
+            checks.add(LunarReminderScheduler.canUseExactAlarms(this))
+        }
+        return checks.count { it } to checks.size
+    }
+
+    private fun stylePermBadge(badge: TextView, granted: Boolean, isDark: Boolean) {
+        if (granted) {
+            badge.text = "Đã cấp"
+            badge.setTextColor(Color.parseColor(if (isDark) "#6EE7B7" else "#15803D"))
+            badge.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isDark) "#2434D399" else "#1A15803D"))
+        } else {
+            badge.text = "Cấp quyền"
+            badge.setTextColor(Color.parseColor(if (isDark) "#D49090" else "#8C4A4A"))
+            badge.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A"))
+        }
+    }
+
+    // Trung Tâm Cấp Quyền Vô Úy dạng BottomSheet đồng bộ hệ sinh thái
     private fun showPermissionsCenterDialog() {
         if (isFinishing || isDestroyed) return
-        val dlgCtx = themedDialogContext()
-        val dlgBinding = DialogPermissionsBinding.inflate(LayoutInflater.from(dlgCtx))
+        val isDarkInitial = isCurrentThemeDark
+        val themeRes = if (isDarkInitial) R.style.Theme_Vouy_BottomSheet_Dark else R.style.Theme_Vouy_BottomSheet_Light
+        val sheet = BottomSheetDialog(this, themeRes)
+        val pb = DialogPermissionsBinding.inflate(LayoutInflater.from(themedDialogContext()))
         val repo = VouyApplication.instance.downloadRepository
 
-        val isDark = isCurrentThemeDark
-        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
-        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
-        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+        fun applyPermTheme(isDark: Boolean) {
+            val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
+            val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+            val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+            val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+            val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+            val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
+            val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+            val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
 
-        dlgBinding.tvPermHeading.setTextColor(inkColor)
-        dlgBinding.tvPermSubtitle.setTextColor(mutedColor)
-        listOf(
-            dlgBinding.permRowNotification,
-            dlgBinding.permRowLocation,
-            dlgBinding.permRowMic,
-            dlgBinding.permRowStorage,
-            dlgBinding.permRowStorageFolder,
-            dlgBinding.permRowAlarm,
-            dlgBinding.permRowBattery
-        ).forEach { row ->
-            row.setTextColor(inkColor)
-            row.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            pb.permDialogRoot.backgroundTintList = ColorStateList.valueOf(paperColor)
+            pb.permHandle.backgroundTintList = ColorStateList.valueOf(dividerColor)
+            pb.permHeaderDivider.setBackgroundColor(dividerColor)
+            pb.ivPermHeaderIcon.imageTintList = ColorStateList.valueOf(clayColor)
+            pb.ivPermHeaderIcon.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            pb.tvPermHeading.setTextColor(inkColor)
+            pb.tvPermSubtitle.setTextColor(mutedColor)
+            pb.btnPermClose.imageTintList = ColorStateList.valueOf(mutedColor)
+            pb.btnPermClose.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+
+            pb.cardPermList.setCardBackgroundColor(surfaceColor)
+            pb.cardPermList.strokeColor = dividerColor
+
+            listOf(pb.divPerm1, pb.divPerm2, pb.divPerm3, pb.divPerm4, pb.divPermAlarm, pb.divPerm5).forEach {
+                it.setBackgroundColor(dividerColor)
+            }
+            listOf(
+                pb.ivPermNotif, pb.ivPermLocation, pb.ivPermMic,
+                pb.ivPermStorage, pb.ivPermFolder, pb.ivPermAlarm, pb.ivPermBattery
+            ).forEach { iv ->
+                iv.imageTintList = ColorStateList.valueOf(clayColor)
+                iv.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            }
+            listOf(
+                pb.tvPermNotifTitle, pb.tvPermLocationTitle, pb.tvPermMicTitle,
+                pb.tvPermStorageTitle, pb.tvPermFolderTitle, pb.tvPermAlarmTitle, pb.tvPermBatteryTitle
+            ).forEach { it.setTextColor(inkColor) }
+            listOf(
+                pb.tvPermNotifSub, pb.tvPermLocationSub, pb.tvPermMicSub,
+                pb.tvPermStorageSub, pb.tvPermFolderSub, pb.tvPermAlarmSub, pb.tvPermBatterySub
+            ).forEach { it.setTextColor(mutedColor) }
+
+            pb.badgePermFolder.setTextColor(clayColor)
+            pb.badgePermFolder.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+
+            pb.btnPermSystemSettings.setTextColor(clayColor)
+            pb.btnPermSystemSettings.strokeColor = ColorStateList.valueOf(dividerColor)
+            pb.btnPermDone.backgroundTintList = ColorStateList.valueOf(clayColor)
+            pb.btnPermDone.setTextColor(onClayColor)
         }
 
         fun refreshStatuses() {
+            val isDark = isCurrentThemeDark
+            applyPermTheme(isDark)
+
             val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             val locGranted = NativeLocationHelper.hasAnyLocationPermission(this)
@@ -855,45 +960,55 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
             val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
 
-            setPermText(dlgBinding.permRowNotification, "Thông báo (Radio nền, Tải file, Nhắc lịch)", notifGranted)
-            setPermText(dlgBinding.permRowLocation, "Vị trí GPS & Mạng (Thời tiết địa phương)", locGranted)
-            setPermText(dlgBinding.permRowMic, "Micro thu âm (Phòng Thu Studio)", micGranted)
-            val storageLabel = when {
+            stylePermBadge(pb.badgePermNotif, notifGranted, isDark)
+            stylePermBadge(pb.badgePermLocation, locGranted, isDark)
+            stylePermBadge(pb.badgePermMic, micGranted, isDark)
+            pb.tvPermStorageSub.text = when {
                 BuildConfig.IS_PLAY_STORE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
                     "Bộ nhớ an toàn Android 10+ (Scoped MediaStore / SAF)"
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-                    "Bộ nhớ & Âm thanh (Đọc/Lưu tệp Pháp Thoại)"
+                    "Đọc & lưu tệp Pháp Thoại ngoại tuyến"
                 else ->
-                    "Bộ nhớ lưu trữ (Pháp Thoại & Studio)"
+                    "Bộ nhớ lưu trữ Pháp Thoại & Studio"
             }
-            setPermText(dlgBinding.permRowStorage, storageLabel, storageGranted)
-            dlgBinding.permRowStorageFolder.text = "Vị trí lưu Pháp Thoại đã tải\n📂 ${repo.getStorageDisplayLabel()} — Chạm để đổi"
+            stylePermBadge(pb.badgePermStorage, storageGranted, isDark)
+            pb.tvPermFolderSub.text = repo.getStorageDisplayLabel()
+
             if (BuildConfig.IS_PLAY_STORE) {
-                dlgBinding.permRowAlarm.visibility = View.GONE
+                pb.divPermAlarm.visibility = View.GONE
+                pb.permRowAlarm.visibility = View.GONE
             } else {
-                dlgBinding.permRowAlarm.visibility = View.VISIBLE
-                setPermText(dlgBinding.permRowAlarm, "Báo thức chính xác (Nhắc Lịch Âm & Niệm Kinh đúng giờ)", alarmGranted)
+                pb.divPermAlarm.visibility = View.VISIBLE
+                pb.permRowAlarm.visibility = View.VISIBLE
+                stylePermBadge(pb.badgePermAlarm, alarmGranted, isDark)
             }
-            setPermText(dlgBinding.permRowBattery, "Chạy nền không bị tắt (Miễn tối ưu pin)", batteryExempt)
+            stylePermBadge(pb.badgePermBattery, batteryExempt, isDark)
         }
 
         permissionsDialogRefresh = { refreshStatuses() }
         refreshStatuses()
 
-        dlgBinding.permRowNotification.setOnClickListener {
+        pb.btnPermClose.setOnClickListener { sheet.dismiss() }
+        pb.btnPermDone.setOnClickListener { sheet.dismiss() }
+        pb.btnPermSystemSettings.setOnClickListener {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            }
+        }
+        pb.permRowNotification.setOnClickListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 Toast.makeText(this, "Quyền Thông báo đã được bật sẵn", Toast.LENGTH_SHORT).show()
             }
         }
-        dlgBinding.permRowLocation.setOnClickListener {
+        pb.permRowLocation.setOnClickListener {
             locationPermissionLauncher.launch(LOCATION_PERMISSIONS)
         }
-        dlgBinding.permRowMic.setOnClickListener {
+        pb.permRowMic.setOnClickListener {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
-        dlgBinding.permRowStorage.setOnClickListener {
+        pb.permRowStorage.setOnClickListener {
             val reqPerm = requiredStoragePermission()
             if (reqPerm == null || isStoragePermissionGranted()) {
                 Toast.makeText(this, "Quyền lưu trữ đã sẵn sàng", Toast.LENGTH_SHORT).show()
@@ -901,47 +1016,37 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 storagePermissionLauncher.launch(reqPerm)
             }
         }
-        dlgBinding.permRowStorageFolder.setOnClickListener {
+        pb.permRowStorageFolder.setOnClickListener {
             showStorageLocationDialog()
         }
-        dlgBinding.permRowAlarm.setOnClickListener {
+        pb.permRowAlarm.setOnClickListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 runCatching {
                     startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
                 }.onFailure {
-                    Toast.makeText(this, "Mở Cài đặt ứng dụng để cấp quyền Báo thức & Nhắc nhở", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Mở Cài đặt Android để cấp quyền Báo thức & Nhắc nhở", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 Toast.makeText(this, "Thiết bị đã tự hỗ trợ Báo thức chính xác", Toast.LENGTH_SHORT).show()
             }
         }
-        dlgBinding.permRowBattery.setOnClickListener {
+        pb.permRowBattery.setOnClickListener {
             runCatching {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }.onFailure {
                 runCatching {
-                    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-                    startActivity(i)
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                 }
             }
         }
 
-        val dialog = MaterialAlertDialogBuilder(dlgCtx)
-            .setView(dlgBinding.root)
-            .setPositiveButton("Hoàn tất", null)
-            .setNeutralButton("Cài đặt ứng dụng") { _, _ ->
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-                }
-            }
-            .create()
-        dialog.setOnDismissListener { permissionsDialogRefresh = null }
-        dialog.show()
-    }
-
-    private fun setPermText(tv: TextView, label: String, granted: Boolean) {
-        val badge = if (granted) "✅ Đã cấp" else "👉 Chạm để cấp"
-        tv.text = "$label\n$badge"
+        sheet.setContentView(pb.root)
+        configureVouyBottomSheet(sheet, pb.permScrollContent)
+        sheet.setOnDismissListener {
+            permissionsDialogRefresh = null
+            settingsSheetRefresh?.invoke()
+        }
+        runCatching { sheet.show() }
     }
 
     private fun fetchAndSendNativeLocation() {
@@ -1107,120 +1212,280 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun showSettingsDialog() {
         if (isFinishing || isDestroyed) return
-        val dlgCtx = themedDialogContext()
-        val sb = DialogSettingsBinding.inflate(LayoutInflater.from(dlgCtx))
+        val themeRes = if (isCurrentThemeDark) R.style.Theme_Vouy_BottomSheet_Dark else R.style.Theme_Vouy_BottomSheet_Light
+        val sheet = BottomSheetDialog(this, themeRes)
+        val sb = DialogSettingsBinding.inflate(LayoutInflater.from(themedDialogContext()))
         val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
         val repo = VouyApplication.instance.downloadRepository
-        val chHour = prefs.getInt("chant_hour", 19)
-        val chMin = prefs.getInt("chant_minute", 30)
-        val timeLabel = String.format(Locale.US, "%02d:%02d", chHour, chMin)
         val curVer = AppUpdateManager.currentVersionName()
+        var isBindingState = false
 
-        val isDark = isCurrentThemeDark
-        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
-        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
-        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
-        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
-        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+        fun applySettingsTheme(isDark: Boolean) {
+            val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
+            val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+            val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+            val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+            val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+            val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+            val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
 
-        sb.tvSettingsHeading.setTextColor(inkColor)
-        sb.tvSettingsVersion.setTextColor(mutedColor)
-        sb.tvSettingsVersion.text = "Phiên bản hiện tại: v$curVer"
-        sb.settingsDivider.setBackgroundColor(dividerColor)
+            sb.settingsDialogRoot.backgroundTintList = ColorStateList.valueOf(paperColor)
+            sb.settingsHandle.backgroundTintList = ColorStateList.valueOf(dividerColor)
+            sb.settingsHeaderDivider.setBackgroundColor(dividerColor)
+            sb.cardSettingsLogo.setCardBackgroundColor(surfaceColor)
+            sb.cardSettingsLogo.strokeColor = dividerColor
+            sb.tvSettingsHeading.setTextColor(inkColor)
+            sb.tvSettingsVersion.setTextColor(mutedColor)
+            sb.btnSettingsClose.imageTintList = ColorStateList.valueOf(mutedColor)
+            sb.btnSettingsClose.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            sb.tvSettingsFooter.setTextColor(mutedColor)
 
-        val checkTint = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(clayColor, mutedColor)
-        )
-        listOf(sb.cbRemindLunar, sb.cbRemindChant, sb.cbPushRadio, sb.cbPushBlog, sb.cbWifiOnly).forEach { cb ->
-            cb.setTextColor(inkColor)
-            cb.buttonTintList = checkTint
-        }
-
-        sb.cbRemindLunar.isChecked = prefs.getBoolean("remind_lunar", true)
-        sb.cbRemindChant.isChecked = prefs.getBoolean("remind_daily_chant", false)
-        sb.cbRemindChant.text = "Nhắc thời khóa Niệm Kinh hằng ngày ($timeLabel)"
-        sb.cbPushRadio.isChecked = prefs.getBoolean("push_radio", true)
-        sb.cbPushBlog.isChecked = prefs.getBoolean("push_blog", true)
-        sb.cbWifiOnly.isChecked = repo.isWifiOnlyEnabled()
-
-        listOf(
-            sb.btnSettingsCheckUpdate,
-            sb.btnSettingsChantTime,
-            sb.btnSettingsStorageFolder,
-            sb.btnSettingsPermissions,
-            sb.btnSettingsPrivacy
-        ).forEach { btn ->
-            btn.setTextColor(inkColor)
-            btn.backgroundTintList = ColorStateList.valueOf(pillBgColor)
-        }
-
-        val knownUpdate = latestAvailableUpdate
-        sb.btnSettingsCheckUpdate.text = when {
-            BuildConfig.IS_PLAY_STORE ->
-                "🔄 Kiểm tra cập nhật trên Google Play\nHiện tại: v$curVer • Cập nhật chính thức qua Google Play"
-            knownUpdate != null && AppUpdateManager.compareVersions(knownUpdate.versionName, curVer) > 0 ->
-                "✨ Có bản cập nhật mới: v${knownUpdate.versionName}\nChạm để tải và cài đặt từ dl.vouy.io.vn"
-            else ->
-                "🔄 Kiểm tra cập nhật ứng dụng\nHiện tại: v$curVer • Nguồn: dl.vouy.io.vn"
-        }
-        sb.btnSettingsChantTime.text = "⏰ Chọn giờ nhắc Niệm Kinh hằng ngày\nGiờ hiện tại: $timeLabel"
-        sb.btnSettingsStorageFolder.text = "📂 Vị trí lưu Pháp Thoại đã tải\n${repo.getStorageDisplayLabel()}"
-
-        val dialog = MaterialAlertDialogBuilder(dlgCtx)
-            .setView(sb.root)
-            .setPositiveButton("Lưu & Thử") { _, _ ->
-                val remindLunar = sb.cbRemindLunar.isChecked
-                val remindChant = sb.cbRemindChant.isChecked
-                val pushRadio = sb.cbPushRadio.isChecked
-                val pushBlog = sb.cbPushBlog.isChecked
-                val wifiOnly = sb.cbWifiOnly.isChecked
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    (remindLunar || remindChant || pushRadio || pushBlog) &&
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                prefs.edit()
-                    .putBoolean("remind_lunar", remindLunar)
-                    .putBoolean("remind_daily_chant", remindChant)
-                    .putBoolean("push_radio", pushRadio)
-                    .putBoolean("push_blog", pushBlog)
-                    .apply()
-                repo.setWifiOnlyEnabled(wifiOnly)
-                LunarReminderScheduler.clearTodayDeliveredFlags(this)
-                LunarReminderScheduler.scheduleAll(this)
-                VouyFirebaseMessagingService.syncTopicSubscriptions(this)
-                vn.io.vouy.app.notifications.ContentUpdateWorker.ensureScheduled(this)
-                LunarReminderScheduler.sendTestNotification(this)
-                Toast.makeText(this, "Đã lưu cài đặt & gửi thông báo thử!", Toast.LENGTH_SHORT).show()
+            listOf(sb.tvSecAppearance, sb.tvSecNotifications, sb.tvSecStorage, sb.tvSecApp).forEach {
+                it.setTextColor(clayColor)
             }
-            .setNegativeButton("Đóng", null)
-            .create()
+            listOf(
+                sb.cardSettingsAppearance,
+                sb.cardSettingsNotifications,
+                sb.cardSettingsStorage,
+                sb.cardSettingsApp
+            ).forEach { card ->
+                card.setCardBackgroundColor(surfaceColor)
+                card.strokeColor = dividerColor
+            }
+            listOf(
+                sb.divNotif1, sb.divNotif2, sb.divNotif3, sb.divNotif4,
+                sb.divStorage1, sb.divApp1, sb.divApp2
+            ).forEach { it.setBackgroundColor(dividerColor) }
 
-        sb.btnSettingsCheckUpdate.setOnClickListener {
-            dialog.dismiss()
-            checkAppUpdate(forceManual = true)
+            listOf(
+                sb.ivThemeIcon, sb.ivRemindLunar, sb.ivRemindChant, sb.ivPushRadio,
+                sb.ivPushBlog, sb.ivTestNotif, sb.ivWifiOnly, sb.ivStorageFolder,
+                sb.ivCheckUpdate, sb.ivPermissions, sb.ivPrivacy
+            ).forEach { iv ->
+                iv.imageTintList = ColorStateList.valueOf(clayColor)
+                iv.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            }
+
+            listOf(
+                sb.tvThemeTitle, sb.tvRemindLunarTitle, sb.tvRemindChantTitle,
+                sb.tvPushRadioTitle, sb.tvPushBlogTitle, sb.tvTestNotifTitle,
+                sb.tvWifiOnlyTitle, sb.tvStorageFolderTitle, sb.tvCheckUpdateTitle,
+                sb.tvPermissionsTitle, sb.tvPrivacyTitle
+            ).forEach { it.setTextColor(inkColor) }
+
+            listOf(
+                sb.tvThemeSub, sb.tvRemindLunarSub, sb.tvRemindChantSub,
+                sb.tvChantTimeLabel, sb.tvPushRadioSub, sb.tvPushBlogSub,
+                sb.tvTestNotifSub, sb.tvWifiOnlySub, sb.tvStorageFolderSub,
+                sb.tvCheckUpdateSub, sb.tvPermissionsSub, sb.tvPrivacySub
+            ).forEach { it.setTextColor(mutedColor) }
+
+            listOf(
+                sb.ivChantTimeChevron, sb.ivTestNotifChevron, sb.ivStorageChevron,
+                sb.ivUpdateChevron, sb.ivPermChevron, sb.ivPrivacyChevron
+            ).forEach { it.imageTintList = ColorStateList.valueOf(mutedColor) }
+
+            listOf(
+                sb.switchDarkMode, sb.switchRemindLunar, sb.switchRemindChant,
+                sb.switchPushRadio, sb.switchPushBlog, sb.switchWifiOnly
+            ).forEach { styleVouySwitch(it, isDark) }
+
+            sb.tvChantTimeBadge.setTextColor(clayColor)
+            sb.tvChantTimeBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+
+            sb.ivThemeIcon.setImageResource(if (isDark) R.drawable.ic_theme_sun else R.drawable.ic_theme_moon)
+            sb.tvThemeSub.text = if (isDark) {
+                "Đang dùng nền Tối Trầm Hương • Dịu mắt ban đêm"
+            } else {
+                "Đang dùng nền Sáng Giấy Dó • Đồng bộ toàn ứng dụng"
+            }
         }
-        sb.btnSettingsChantTime.setOnClickListener {
-            dialog.dismiss()
+
+        fun refreshSettingsUi() {
+            val isDark = isCurrentThemeDark
+            applySettingsTheme(isDark)
+
+            val chHour = prefs.getInt("chant_hour", 19)
+            val chMin = prefs.getInt("chant_minute", 30)
+            val timeLabel = String.format(Locale.US, "%02d:%02d", chHour, chMin)
+            val remindChant = prefs.getBoolean("remind_daily_chant", false)
+
+            isBindingState = true
+            sb.switchDarkMode.isChecked = isDark
+            sb.switchRemindLunar.isChecked = prefs.getBoolean("remind_lunar", true)
+            sb.switchRemindChant.isChecked = remindChant
+            sb.switchPushRadio.isChecked = prefs.getBoolean("push_radio", true)
+            sb.switchPushBlog.isChecked = prefs.getBoolean("push_blog", true)
+            sb.switchWifiOnly.isChecked = repo.isWifiOnlyEnabled()
+            isBindingState = false
+
+            sb.tvSettingsVersion.text = "Phiên bản v$curVer • Hệ sinh thái Vô Úy"
+            sb.tvRemindChantSub.text = if (remindChant) {
+                "Nhắc đều đặn hằng ngày lúc $timeLabel"
+            } else {
+                "Đang tắt • Giờ đã chọn: $timeLabel"
+            }
+            sb.tvChantTimeBadge.text = timeLabel
+            sb.rowChantTime.alpha = if (remindChant) 1.0f else 0.65f
+            sb.tvStorageFolderSub.text = repo.getStorageDisplayLabel()
+
+            val knownUpdate = latestAvailableUpdate
+            val hasNewUpdate = !BuildConfig.IS_PLAY_STORE &&
+                knownUpdate != null &&
+                AppUpdateManager.compareVersions(knownUpdate.versionName, curVer) > 0
+
+            val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+            val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+            val successColor = Color.parseColor(if (isDark) "#6EE7B7" else "#15803D")
+            val successBg = Color.parseColor(if (isDark) "#2434D399" else "#1A15803D")
+
+            when {
+                BuildConfig.IS_PLAY_STORE -> {
+                    sb.tvCheckUpdateTitle.text = "Kiểm tra cập nhật"
+                    sb.tvCheckUpdateSub.text = "Cập nhật chính thức qua Google Play"
+                    sb.tvUpdateBadge.text = "v$curVer"
+                    sb.tvUpdateBadge.setTextColor(clayColor)
+                    sb.tvUpdateBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+                }
+                hasNewUpdate && knownUpdate != null -> {
+                    sb.tvCheckUpdateTitle.text = "Có bản cập nhật mới!"
+                    sb.tvCheckUpdateSub.text = "Chạm để tải và cài đặt từ dl.vouy.io.vn"
+                    sb.tvUpdateBadge.text = "v${knownUpdate.versionName}"
+                    sb.tvUpdateBadge.setTextColor(successColor)
+                    sb.tvUpdateBadge.backgroundTintList = ColorStateList.valueOf(successBg)
+                }
+                else -> {
+                    sb.tvCheckUpdateTitle.text = "Kiểm tra cập nhật"
+                    sb.tvCheckUpdateSub.text = "Nguồn: dl.vouy.io.vn"
+                    sb.tvUpdateBadge.text = "v$curVer"
+                    sb.tvUpdateBadge.setTextColor(clayColor)
+                    sb.tvUpdateBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+                }
+            }
+
+            val (grantedCount, totalCount) = countGrantedPermissions()
+            sb.tvPermSummaryBadge.text = "$grantedCount/$totalCount"
+            val allGranted = grantedCount == totalCount
+            sb.tvPermSummaryBadge.setTextColor(if (allGranted) successColor else clayColor)
+            sb.tvPermSummaryBadge.backgroundTintList = ColorStateList.valueOf(if (allGranted) successBg else pillBgColor)
+        }
+
+        fun persistNotificationSettings(requestPermIfNeeded: Boolean) {
+            val remindLunar = sb.switchRemindLunar.isChecked
+            val remindChant = sb.switchRemindChant.isChecked
+            val pushRadio = sb.switchPushRadio.isChecked
+            val pushBlog = sb.switchPushBlog.isChecked
+
+            if (requestPermIfNeeded &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (remindLunar || remindChant || pushRadio || pushBlog) &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            prefs.edit()
+                .putBoolean("remind_lunar", remindLunar)
+                .putBoolean("remind_daily_chant", remindChant)
+                .putBoolean("push_radio", pushRadio)
+                .putBoolean("push_blog", pushBlog)
+                .apply()
+            LunarReminderScheduler.clearTodayDeliveredFlags(this)
+            LunarReminderScheduler.scheduleAll(this)
+            VouyFirebaseMessagingService.syncTopicSubscriptions(this)
+            vn.io.vouy.app.notifications.ContentUpdateWorker.ensureScheduled(this)
+        }
+
+        settingsSheetRefresh = { refreshSettingsUi() }
+        refreshSettingsUi()
+
+        sb.btnSettingsClose.setOnClickListener { sheet.dismiss() }
+
+        // Chuyển đổi Giao diện Sáng / Tối trực tiếp đồng bộ cả Native + WebView + toàn bộ ứng dụng con
+        sb.rowDarkMode.setOnClickListener { sb.switchDarkMode.toggle() }
+        sb.switchDarkMode.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            val mode = if (isChecked) "dark" else "light"
+            prefs.edit().putString("theme_mode", mode).apply()
+            applyLiveNativeTheme(isChecked)
+            binding.mainWebView.evaluateJavascript(
+                "window.VouyTheme && window.VouyTheme.set('$mode');",
+                null
+            )
+            refreshSettingsUi()
+        }
+
+        // Các công tắc Thông báo & Nhắc tu học — tự động lưu ngay lập tức
+        sb.rowRemindLunar.setOnClickListener { sb.switchRemindLunar.toggle() }
+        sb.switchRemindLunar.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            persistNotificationSettings(requestPermIfNeeded = isChecked)
+        }
+
+        sb.rowRemindChant.setOnClickListener { sb.switchRemindChant.toggle() }
+        sb.switchRemindChant.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            persistNotificationSettings(requestPermIfNeeded = isChecked)
+            refreshSettingsUi()
+        }
+
+        sb.rowChantTime.setOnClickListener {
             showChantTimePicker()
         }
-        sb.btnSettingsStorageFolder.setOnClickListener {
-            dialog.dismiss()
+
+        sb.rowPushRadio.setOnClickListener { sb.switchPushRadio.toggle() }
+        sb.switchPushRadio.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            persistNotificationSettings(requestPermIfNeeded = isChecked)
+        }
+
+        sb.rowPushBlog.setOnClickListener { sb.switchPushBlog.toggle() }
+        sb.switchPushBlog.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            persistNotificationSettings(requestPermIfNeeded = isChecked)
+        }
+
+        sb.rowTestNotif.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                Toast.makeText(this, "Vui lòng cấp quyền Thông báo rồi bấm thử lại", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            LunarReminderScheduler.sendTestNotification(this)
+            Toast.makeText(this, "Đã gửi thông báo thử Vô Úy!", Toast.LENGTH_SHORT).show()
+        }
+
+        // Lưu trữ & Tải ngoại tuyến
+        sb.rowWifiOnly.setOnClickListener { sb.switchWifiOnly.toggle() }
+        sb.switchWifiOnly.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            repo.setWifiOnlyEnabled(isChecked)
+        }
+
+        sb.rowStorageFolder.setOnClickListener {
             showStorageLocationDialog()
         }
-        sb.btnSettingsPermissions.setOnClickListener {
-            dialog.dismiss()
+
+        // Ứng dụng & Quyền riêng tư
+        sb.rowCheckUpdate.setOnClickListener {
+            sheet.dismiss()
+            checkAppUpdate(forceManual = true)
+        }
+
+        sb.rowPermissions.setOnClickListener {
             showPermissionsCenterDialog()
         }
-        sb.btnSettingsPrivacy.setOnClickListener {
-            dialog.dismiss()
+
+        sb.rowPrivacy.setOnClickListener {
+            sheet.dismiss()
             webViewClient.openCustomTab(Uri.parse("https://vouy.io.vn/privacy.html"))
         }
 
-        dialog.show()
+        sheet.setContentView(sb.root)
+        configureVouyBottomSheet(sheet, sb.settingsScrollContent)
+        sheet.setOnDismissListener { settingsSheetRefresh = null }
+        runCatching { sheet.show() }
     }
 
     // Kiểm tra cập nhật: bản Google Play dùng Play In-App Updates API, bản Direct dùng Cloudflare dl.vouy.io.vn
@@ -1403,6 +1668,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 .apply()
             LunarReminderScheduler.clearTodayDeliveredFlags(this)
             LunarReminderScheduler.scheduleAll(this)
+            refreshActiveSheets()
             val label = String.format(Locale.US, "%02d:%02d", picker.hour, picker.minute)
             Toast.makeText(this, "Đã đặt lịch nhắc Niệm Kinh lúc $label", Toast.LENGTH_SHORT).show()
         }
@@ -2083,6 +2349,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 .putString("theme_mode", if (isDark) "dark" else "light")
                 .apply()
             applyLiveNativeTheme(isDark)
+            refreshActiveSheets()
         }
     }
 

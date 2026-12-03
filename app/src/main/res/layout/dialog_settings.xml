@@ -1,136 +1,1004 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/settingsDialogRoot"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_sheet_top_rounded"
+    android:orientation="vertical">
 
+    <!-- Thanh kéo Bottom Sheet -->
+    <View
+        android:id="@+id/settingsHandle"
+        android:layout_width="40dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_pill_soft" />
+
+    <!-- Header Thương hiệu Vô Úy + nút Đóng -->
     <LinearLayout
-        android:id="@+id/settingsDialogRoot"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="18dp">
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp"
+        android:paddingBottom="14dp">
 
-        <TextView
-            android:id="@+id/tvSettingsHeading"
-            android:layout_width="wrap_content"
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardSettingsLogo"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            app:cardBackgroundColor="@color/vouy_light_surface"
+            app:cardCornerRadius="13dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/vouy_divider"
+            app:strokeWidth="1dp">
+
+            <ImageView
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/ic_vouy_logo" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:text="Cài Đặt Vô Úy"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tvSettingsVersion"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:layout_marginBottom="12dp"
-            android:text="Phiên bản hiện tại: v2.3"
-            android:textColor="@color/vouy_light_ink_muted"
-            android:textSize="12sp" />
+            <TextView
+                android:id="@+id/tvSettingsHeading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Cài Đặt Vô Úy"
+                android:textColor="@color/vouy_light_ink"
+                android:textSize="17.5sp"
+                android:textStyle="bold" />
 
-        <!-- Các tùy chọn Thông báo & Tải về -->
-        <CheckBox
-            android:id="@+id/cbRemindLunar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Nhắc ngày Mùng 1, Rằm &amp; Lễ Phật (LPĐSHV)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13.5sp" />
+            <TextView
+                android:id="@+id/tvSettingsVersion"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="Phiên bản v2.4 • Hệ sinh thái Vô Úy"
+                android:textColor="@color/vouy_light_ink_muted"
+                android:textSize="11.5sp" />
+        </LinearLayout>
 
-        <CheckBox
-            android:id="@+id/cbRemindChant"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Nhắc thời khóa Niệm Kinh hằng ngày (19:30)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13.5sp" />
-
-        <CheckBox
-            android:id="@+id/cbPushRadio"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Thông báo khi có Pháp Thoại mới"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13.5sp" />
-
-        <CheckBox
-            android:id="@+id/cbPushBlog"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Thông báo khi có Bài Viết Blog mới"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13.5sp" />
-
-        <CheckBox
-            android:id="@+id/cbWifiOnly"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Chỉ tải Pháp Thoại khi có Wi-Fi"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13.5sp" />
-
-        <View
-            android:id="@+id/settingsDivider"
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="12dp"
-            android:background="@color/vouy_divider" />
-
-        <!-- Nút Kiểm tra cập nhật từ Cloudflare dl.vouy.io.vn -->
-        <TextView
-            android:id="@+id/btnSettingsCheckUpdate"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
+        <ImageButton
+            android:id="@+id/btnSettingsClose"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="🔄 Kiểm tra cập nhật ứng dụng\nNguồn: dl.vouy.io.vn"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/btnSettingsChantTime"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="⏰ Chọn giờ nhắc Niệm Kinh hằng ngày"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/btnSettingsStorageFolder"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="📂 Vị trí lưu Pháp Thoại đã tải"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/btnSettingsPermissions"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="🛡️ Trung tâm cấp quyền (Thông báo, Vị trí GPS, Bộ nhớ...)"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/btnSettingsPrivacy"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_soft"
-            android:padding="12dp"
-            android:text="🔒 Chính sách Quyền riêng tư &amp; Xóa dữ liệu\nvouy.io.vn/privacy.html"
-            android:textColor="@color/vouy_light_ink"
-            android:textSize="13sp" />
-
+            android:contentDescription="Đóng cài đặt"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_close"
+            app:tint="@color/vouy_light_ink_muted" />
     </LinearLayout>
-</ScrollView>
+
+    <View
+        android:id="@+id/settingsHeaderDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/vouy_divider" />
+
+    <!-- Nội dung cuộn gọn gàng chia theo 4 nhóm thẻ chuẩn Vô Úy -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/settingsScrollView"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:overScrollMode="ifContentScrolls">
+
+        <LinearLayout
+            android:id="@+id/settingsScrollContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="28dp">
+
+            <!-- ==================== NHÓM 1: GIAO DIỆN ==================== -->
+            <TextView
+                android:id="@+id/tvSecAppearance"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="7dp"
+                android:letterSpacing="0.08"
+                android:text="GIAO DIỆN"
+                android:textColor="@color/vouy_light_clay"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSettingsAppearance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/vouy_light_surface"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/vouy_divider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:id="@+id/rowDarkMode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="62dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="10dp">
+
+                    <ImageView
+                        android:id="@+id/ivThemeIcon"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:background="@drawable/bg_icon_badge"
+                        android:contentDescription="Giao diện"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_theme_moon"
+                        app:tint="@color/vouy_light_clay" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvThemeTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Chế độ nền tối"
+                            android:textColor="@color/vouy_light_ink"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvThemeSub"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="1dp"
+                            android:text="Đang dùng nền Sáng • Đồng bộ toàn ứng dụng"
+                            android:textColor="@color/vouy_light_ink_muted"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchDarkMode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==================== NHÓM 2: THÔNG BÁO & NHẮC TU HỌC ==================== -->
+            <TextView
+                android:id="@+id/tvSecNotifications"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="7dp"
+                android:letterSpacing="0.08"
+                android:text="THÔNG BÁO &amp; NHẮC TU HỌC"
+                android:textColor="@color/vouy_light_clay"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSettingsNotifications"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/vouy_light_surface"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/vouy_divider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- 2.1 Nhắc Lịch Âm & Lễ Phật -->
+                    <LinearLayout
+                        android:id="@+id/rowRemindLunar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivRemindLunar"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Nhắc Lịch Âm"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_nav_practice"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvRemindLunarTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Ngày Mùng 1, Rằm &amp; Lễ Phật"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvRemindLunarSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Nhắc ngày vía &amp; số biến niệm LPĐSHV"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchRemindLunar"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divNotif1"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 2.2 Nhắc thời khóa Niệm Kinh -->
+                    <LinearLayout
+                        android:id="@+id/rowRemindChant"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivRemindChant"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Nhắc Niệm Kinh"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_timer"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvRemindChantTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Nhắc thời khóa Niệm Kinh"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvRemindChantSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Nhắc đều đặn hằng ngày lúc 19:30"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchRemindChant"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <!-- 2.2b Chọn giờ nhắc Niệm Kinh (gắn liền ngay dưới công tắc) -->
+                    <LinearLayout
+                        android:id="@+id/rowChantTime"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="44dp"
+                        android:orientation="horizontal"
+                        android:paddingStart="62dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="10dp">
+
+                        <TextView
+                            android:id="@+id/tvChantTimeLabel"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Chọn giờ nhắc hằng ngày"
+                            android:textColor="@color/vouy_light_ink_muted"
+                            android:textSize="12.5sp" />
+
+                        <TextView
+                            android:id="@+id/tvChantTimeBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="4dp"
+                            android:text="19:30"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <ImageView
+                            android:id="@+id/ivChantTimeChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:contentDescription="Chọn giờ"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divNotif2"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 2.3 Thông báo Pháp Thoại mới -->
+                    <LinearLayout
+                        android:id="@+id/rowPushRadio"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPushRadio"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Pháp Thoại mới"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_nav_radio"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPushRadioTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Pháp Thoại mới"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPushRadioSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Báo ngay khi Radio Vô Úy có bài mới"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchPushRadio"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divNotif3"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 2.4 Thông báo Bài viết Blog mới -->
+                    <LinearLayout
+                        android:id="@+id/rowPushBlog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPushBlog"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Bài viết Blog mới"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_nav_blog"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPushBlogTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Bài viết Blog mới"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPushBlogSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Cập nhật bài chia sẻ Phật pháp mới nhất"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchPushBlog"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divNotif4"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 2.5 Gửi thông báo thử -->
+                    <LinearLayout
+                        android:id="@+id/rowTestNotif"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="56dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivTestNotif"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Gửi thông báo thử"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_bell"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvTestNotifTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Gửi thông báo thử"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvTestNotifSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Kiểm tra nhanh chuông &amp; hiển thị trên máy"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/ivTestNotifChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:contentDescription="Gửi thử"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==================== NHÓM 3: LƯU TRỮ & NGOẠI TUYẾN ==================== -->
+            <TextView
+                android:id="@+id/tvSecStorage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="7dp"
+                android:letterSpacing="0.08"
+                android:text="LƯU TRỮ &amp; NGOẠI TUYẾN"
+                android:textColor="@color/vouy_light_clay"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSettingsStorage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardBackgroundColor="@color/vouy_light_surface"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/vouy_divider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- 3.1 Chỉ tải qua Wi-Fi -->
+                    <LinearLayout
+                        android:id="@+id/rowWifiOnly"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivWifiOnly"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Wi-Fi"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_wifi"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvWifiOnlyTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Chỉ tải Pháp Thoại qua Wi-Fi"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvWifiOnlySub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Tiết kiệm dung lượng 4G/5G khi tải bài nghe"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchWifiOnly"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divStorage1"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 3.2 Vị trí lưu Pháp Thoại -->
+                    <LinearLayout
+                        android:id="@+id/rowStorageFolder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivStorageFolder"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Thư mục lưu"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_folder"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvStorageFolderTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Vị trí lưu Pháp Thoại"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvStorageFolderSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Music/VoUy (Bộ nhớ công khai)"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/ivStorageChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:contentDescription="Đổi thư mục"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- ==================== NHÓM 4: ỨNG DỤNG & BẢO MẬT ==================== -->
+            <TextView
+                android:id="@+id/tvSecApp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_marginBottom="7dp"
+                android:letterSpacing="0.08"
+                android:text="ỨNG DỤNG &amp; BẢO MẬT"
+                android:textColor="@color/vouy_light_clay"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSettingsApp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/vouy_light_surface"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/vouy_divider"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- 4.1 Kiểm tra cập nhật -->
+                    <LinearLayout
+                        android:id="@+id/rowCheckUpdate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivCheckUpdate"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Cập nhật ứng dụng"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_update"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvCheckUpdateTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Kiểm tra cập nhật"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvCheckUpdateSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Nguồn: dl.vouy.io.vn"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvUpdateBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="3dp"
+                            android:text="v2.4"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <ImageView
+                            android:id="@+id/ivUpdateChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:contentDescription="Kiểm tra"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divApp1"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 4.2 Trung tâm cấp quyền -->
+                    <LinearLayout
+                        android:id="@+id/rowPermissions"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermissions"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Trung tâm cấp quyền"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_shield"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermissionsTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Trung tâm cấp quyền"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermissionsSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Thông báo, Vị trí GPS, Micro, Bộ nhớ..."
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvPermSummaryBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="3dp"
+                            android:text="0/6"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <ImageView
+                            android:id="@+id/ivPermChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:contentDescription="Mở quyền"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divApp2"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 4.3 Chính sách Quyền riêng tư & Xóa dữ liệu -->
+                    <LinearLayout
+                        android:id="@+id/rowPrivacy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPrivacy"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Quyền riêng tư"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_lock"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPrivacyTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Quyền riêng tư &amp; Xóa dữ liệu"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPrivacySub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="vouy.io.vn/privacy.html"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/ivPrivacyChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:contentDescription="Mở chính sách"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Footer nhẹ nhàng đồng điệu Vô Úy -->
+            <TextView
+                android:id="@+id/tvSettingsFooter"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:text="Vô Úy Blog • Kết nối và chia sẻ hành trình học Phật"
+                android:textColor="@color/vouy_light_ink_muted"
+                android:textSize="11.5sp"
+                android:textStyle="italic" />
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+</LinearLayout>
