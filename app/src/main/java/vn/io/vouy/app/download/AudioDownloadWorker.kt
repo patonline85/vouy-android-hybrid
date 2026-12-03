@@ -19,9 +19,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
-/**
- * Worker tải Pháp Thoại chạy nền (WorkManager + OkHttp Streaming + Hỗ trợ tải tiếp Range).
- */
 class AudioDownloadWorker(
     appContext: Context,
     workerParams: WorkerParameters
@@ -32,6 +29,13 @@ class AudioDownloadWorker(
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
+
+    // B21: Bắt buộc cho setExpedited trên Android 12+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        val trackId = inputData.getString(KEY_TRACK_ID) ?: "dl"
+        val title = inputData.getString(KEY_TITLE) ?: "Pháp Thoại"
+        return createForegroundInfo(trackId.hashCode() and 0x7FFFFFFF, title, 0)
+    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val trackId = inputData.getString(KEY_TRACK_ID) ?: return@withContext Result.failure()
@@ -56,18 +60,19 @@ class AudioDownloadWorker(
 
             client.newCall(reqBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful && response.code != 206) {
-                    // Nếu server không hỗ trợ Range (416) -> xóa file tạm tải lại từ đầu
                     if (response.code == 416 && partFile.exists()) {
                         partFile.delete()
                         return@withContext Result.retry()
                     }
                     repo.updateDownloadProgress(trackId, DownloadStatus.FAILED, 0)
+                    notifyFailed(notifId + 2, title, "Máy chủ trả mã lỗi HTTP ${response.code}")
                     return@withContext Result.failure()
                 }
 
                 val isResume = response.code == 206 && existingBytes > 0L
                 val body = response.body ?: run {
                     repo.updateDownloadProgress(trackId, DownloadStatus.FAILED, 0)
+                    notifyFailed(notifId + 2, title, "Không nhận được dữ liệu âm thanh")
                     return@withContext Result.failure()
                 }
 
@@ -84,9 +89,7 @@ class AudioDownloadWorker(
                     body.byteStream().use { input ->
                         val buffer = ByteArray(16 * 1024)
                         while (true) {
-                            if (isStopped) {
-                                return@withContext Result.retry()
-                            }
+                            if (isStopped) return@withContext Result.retry()
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
@@ -113,12 +116,11 @@ class AudioDownloadWorker(
                     partFile.delete()
                 }
 
-                val finalSize = targetFile.length()
                 repo.updateDownloadProgress(
                     trackId = trackId,
                     status = DownloadStatus.COMPLETED,
                     progress = 100,
-                    sizeBytes = finalSize,
+                    sizeBytes = targetFile.length(),
                     localPath = targetFile.absolutePath
                 )
                 notifyCompleted(notifId + 1, title)
@@ -129,6 +131,7 @@ class AudioDownloadWorker(
                 Result.retry()
             } else {
                 repo.updateDownloadProgress(trackId, DownloadStatus.FAILED, 0)
+                notifyFailed(notifId + 2, title, e.localizedMessage ?: "Lỗi kết nối mạng")
                 Result.failure()
             }
         }
@@ -157,6 +160,17 @@ class AudioDownloadWorker(
             .setSmallIcon(R.drawable.ic_lotus_notif)
             .setContentTitle("Đã tải xong Pháp Thoại")
             .setContentText(title)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(notifId, notif) }
+    }
+
+    private fun notifyFailed(notifId: Int, title: String, reason: String) {
+        val nm = applicationContext.getSystemService(NotificationManager::class.java) ?: return
+        val notif = NotificationCompat.Builder(applicationContext, VouyApplication.CHANNEL_DOWNLOADS)
+            .setSmallIcon(R.drawable.ic_lotus_notif)
+            .setContentTitle("Không thể tải: $title")
+            .setContentText(reason)
             .setAutoCancel(true)
             .build()
         runCatching { nm.notify(notifId, notif) }

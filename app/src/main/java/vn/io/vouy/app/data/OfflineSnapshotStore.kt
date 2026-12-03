@@ -7,14 +7,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
-/**
- * Lưu trữ bản snapshot mới nhất của giao diện Trang Chủ (index.html, CSS, JS, Lịch Âm LPĐSHV)
- * để khi người dùng mở App không có mạng, giao diện index.html vẫn hiển thị đầy đủ, sắc nét.
- */
 class OfflineSnapshotStore(private val context: Context) {
 
     private val snapshotDir = File(context.filesDir, "offline_snapshots").apply { mkdirs() }
@@ -35,28 +32,45 @@ class OfflineSnapshotStore(private val context: Context) {
         return runCatching { context.assets.open("offline_bundle/$fileName") }.getOrNull()
     }
 
+    fun readIndexHtmlString(): String? {
+        return openSnapshotOrAsset("index.html")?.use {
+            it.bufferedReader(Charsets.UTF_8).readText()
+        }
+    }
+
     fun openAsset(assetRelativePath: String): InputStream? {
         return runCatching { context.assets.open("offline_bundle/$assetRelativePath") }.getOrNull()
     }
 
-    fun saveLunarCalendarRaw(rawMarkdown: String) {
-        if (rawMarkdown.length < 30) return
+    fun saveLunarCalendarRaw(rawInput: String) {
+        if (rawInput.length < 30) return
+        // B2: Bóc tách an toàn nếu web truyền JSON { ts, text } thay vì Markdown thuần
+        var cleanText = rawInput.trim()
+        if (cleanText.startsWith("{")) {
+            runCatching {
+                val obj = JSONObject(cleanText)
+                val inner = obj.optString("text", "")
+                if (inner.length > 30) cleanText = inner
+            }
+        }
+        if (cleanText.length < 30) return
         runCatching {
-            File(snapshotDir, "lpdshv_calendar.txt").writeText(rawMarkdown, Charsets.UTF_8)
+            File(snapshotDir, "lpdshv_calendar.txt").writeText(cleanText, Charsets.UTF_8)
         }
     }
 
     fun readLunarCalendarRaw(): String {
         val file = File(snapshotDir, "lpdshv_calendar.txt")
         if (file.exists()) {
-            return runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+            val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+            if (raw.trim().startsWith("{")) {
+                return runCatching { JSONObject(raw).optString("text", raw) }.getOrDefault(raw)
+            }
+            return raw
         }
         return ""
     }
 
-    /**
-     * Âm thầm cập nhật bản snapshot mới nhất của trang chủ khi có mạng (tối đa 1 lần / 15 phút).
-     */
     fun refreshHomeSnapshotsInBackground() {
         val now = System.currentTimeMillis()
         if (now - lastRefreshMs < 15 * 60 * 1000L) return
@@ -81,6 +95,20 @@ class OfflineSnapshotStore(private val context: Context) {
                                 tmp.writeBytes(bytes)
                                 tmp.renameTo(File(snapshotDir, name))
                             }
+                        }
+                    }
+                }
+            }
+            // Dự phòng tự tải lịch LPĐSHV nếu chưa có cache
+            if (readLunarCalendarRaw().length < 50) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url("https://gist.githubusercontent.com/kieunhi050595-star/673b962e36c25feaf4cb6e0b45887233/raw/2026.txt")
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val txt = resp.body?.string().orEmpty()
+                            if (txt.length > 50) saveLunarCalendarRaw(txt)
                         }
                     }
                 }

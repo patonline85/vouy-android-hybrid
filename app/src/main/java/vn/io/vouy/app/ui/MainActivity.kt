@@ -7,6 +7,10 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.location.Location
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -15,8 +19,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -24,15 +33,14 @@ import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -44,7 +52,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.timepicker.MaterialTimePicker
+import com.google.android.material.timepicker.TimeFormat
 import kotlinx.coroutines.launch
 import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
@@ -52,14 +65,18 @@ import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.PlaybackUiState
 import vn.io.vouy.app.databinding.ActivityMainBinding
+import vn.io.vouy.app.databinding.DialogPermissionsBinding
+import vn.io.vouy.app.databinding.DialogPracticeSheetBinding
 import vn.io.vouy.app.download.ChunkedBlobExporter
 import vn.io.vouy.app.media.AudioPlayerController
+import vn.io.vouy.app.notifications.LunarReminderScheduler
 import vn.io.vouy.app.notifications.VouyFirebaseMessagingService
 import vn.io.vouy.app.webview.OfflineMirrorInterceptor
 import vn.io.vouy.app.webview.VouyAndroidBridge
 import vn.io.vouy.app.webview.VouyWebChromeClient
 import vn.io.vouy.app.webview.VouyWebViewClient
 import java.io.File
+import java.text.DecimalFormat
 import java.util.Locale
 
 class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
@@ -71,22 +88,28 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private lateinit var webViewClient: VouyWebViewClient
     private lateinit var downloadedAdapter: DownloadedTrackAdapter
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val speedFormatter = DecimalFormat("0.##")
+
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCallback: GeolocationPermissions.Callback? = null
     private var pendingMediaPermRequest: PermissionRequest? = null
+    private var pendingLocationToWeb: Boolean = false
 
     private var allTracksCache: List<AudioTrack> = emptyList()
     private var currentFilterCategory: String = FILTER_ALL
     private var currentSearchQuery: String = ""
     private var isLibraryVisible: Boolean = false
     private var isStudioFullscreen: Boolean = false
-    private var isLoggedInWeb: Boolean = false
+    private var isBridgeReady: Boolean = false
+    private var isFirstPaintReady: Boolean = false
+    private var splashStartMs: Long = 0L
     private var lastBackPressedMs: Long = 0L
     private var pendingDeepLinkUrl: String? = null
-    private var safeTopPx: Int = 0
-    private var safeBottomPx: Int = 0
+    private var pendingNavCommand: Triple<String, String, String>? = null
     private var networkCallbackRegistered: Boolean = false
+    private var permissionsDialogRefresh: (() -> Unit)? = null
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -119,11 +142,42 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         pendingGeoCallback?.invoke(pendingGeoOrigin, granted, false)
         pendingGeoOrigin = null
         pendingGeoCallback = null
+        if (granted && pendingLocationToWeb) {
+            pendingLocationToWeb = false
+            fetchAndSendNativeLocation()
+        } else if (!granted && pendingLocationToWeb) {
+            pendingLocationToWeb = false
+            Toast.makeText(this, "Bạn chưa cấp quyền Vị trí cho thời tiết", Toast.LENGTH_SHORT).show()
+        }
+        permissionsDialogRefresh?.invoke()
+    }
+
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val req = pendingMediaPermRequest
+        pendingMediaPermRequest = null
+        if (req != null) {
+            if (granted) {
+                req.grant(req.resources)
+            } else {
+                req.deny()
+            }
+        }
+        permissionsDialogRefresh?.invoke()
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* Hệ thống tự áp dụng quyền thông báo */ }
+    ) {
+        permissionsDialogRefresh?.invoke()
+    }
+
+    private val legacyStoragePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        permissionsDialogRefresh?.invoke()
+    }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -131,14 +185,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
 
         override fun onLost(network: Network) {
-            runOnUiThread {
-                updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
-            }
+            runOnUiThread { updateOfflineBanner(!offlineInterceptor.isNetworkAvailable()) }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        // A2: Giữ splash mượt cho đến khi khung Trang Chủ vẽ xong lần đầu (tối đa 2.2 giây)
+        splashStartMs = System.currentTimeMillis()
+        val splash = installSplashScreen()
+        splash.setKeepOnScreenCondition {
+            !isFirstPaintReady && (System.currentTimeMillis() - splashStartMs < 2200L)
+        }
+        splash.setOnExitAnimationListener { provider ->
+            provider.view.animate()
+                .alpha(0f)
+                .setDuration(220L)
+                .withEndAction { provider.remove() }
+                .start()
+        }
+
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
@@ -159,15 +224,23 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         setupBackNavigation()
         observeAppFlows()
         registerNetworkMonitor()
-        requestNotificationPermissionIfNeeded()
         VouyFirebaseMessagingService.syncTopicSubscriptions(this)
 
-        // Xử lý Deep Link / App Shortcut mở từ bên ngoài
         handleIncomingIntent(intent, isInitialLaunch = true)
 
-        // Nạp Trang Chủ Vô Úy (tự động dùng bản Offline Mirror nếu không có mạng)
         binding.mainWebView.loadUrl(HOME_URL)
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
+
+        // A4: Hiển thị hộp thoại Cấp quyền gọn gàng lần đầu sử dụng
+        val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("permissions_onboarded_v2", false)) {
+            mainHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    prefs.edit().putBoolean("permissions_onboarded_v2", true).apply()
+                    showPermissionsCenterDialog()
+                }
+            }, 1200L)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -180,6 +253,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         super.onResume()
         binding.mainWebView.onResume()
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
+        permissionsDialogRefresh?.invoke()
     }
 
     override fun onPause() {
@@ -190,6 +264,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     override fun onDestroy() {
         unregisterNetworkMonitor()
+        mainHandler.removeCallbacksAndMessages(null)
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
         audioController.release()
@@ -201,8 +276,6 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            safeTopPx = sysBars.top
-            safeBottomPx = maxOf(sysBars.bottom, ime.bottom)
             view.setPadding(sysBars.left, sysBars.top, sysBars.right, maxOf(sysBars.bottom, ime.bottom))
             pushSafeAreaToWeb()
             insets
@@ -210,7 +283,6 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun pushSafeAreaToWeb() {
-        // Vì rootContainer đã padding systemBars, trong WebView chỉ cần thêm nhẹ nếu cần
         binding.mainWebView.evaluateJavascript("window.__VOUY_SET_SAFE_AREA__ && window.__VOUY_SET_SAFE_AREA__(0, 0);", null)
     }
 
@@ -234,8 +306,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             useWideViewPort = true
             loadWithOverviewMode = true
             cacheMode = WebSettings.LOAD_DEFAULT
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            userAgentString = "$userAgentString VouyAndroidApp/1.0"
+            // B24: Chặn trộn nội dung HTTP không an toàn trên trang HTTPS
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            userAgentString = "$userAgentString VouyAndroidApp/2.0"
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -249,19 +322,48 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         )
         wv.addJavascriptInterface(bridge, "VouyNative")
 
+        // B13: Tự động tiêm bridge cho tên miền vouy.io.vn nếu server chưa kịp nhúng thẻ script
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            val bridgeScript = runCatching {
+                assets.open("offline_bundle/android-bridge.js").bufferedReader().use { it.readText() }
+            }.getOrNull()
+            if (!bridgeScript.isNullOrBlank()) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    wv,
+                    bridgeScript,
+                    setOf("https://vouy.io.vn")
+                )
+            }
+        }
+
         webViewClient = VouyWebViewClient(
             context = this,
             offlineInterceptor = offlineInterceptor,
+            snapshotStore = VouyApplication.instance.snapshotStore,
             onPageLoadingChanged = { loading ->
                 binding.pageProgressBar.visibility = if (loading) View.VISIBLE else View.GONE
             },
+            onFirstVisualCommit = {
+                isFirstPaintReady = true
+            },
             onPageFinishedCallback = { _, _ ->
+                isFirstPaintReady = true
                 pushSafeAreaToWeb()
                 pushDownloadStatesToWeb()
                 pushAudioStateToWeb(audioController.state.value)
                 pendingDeepLinkUrl?.let { target ->
                     pendingDeepLinkUrl = null
                     navigateToWebUrl(target)
+                }
+            },
+            onCmsAudioDownloadRequested = { recordId, audioUrl ->
+                runOnUiThread {
+                    Toast.makeText(this, "Đang chuẩn bị tải Pháp Thoại về kho ngoại tuyến...", Toast.LENGTH_SHORT).show()
+                }
+                VouyApplication.instance.downloadRepository.enqueueFromCmsUrl(recordId, audioUrl) { resolvedTitle ->
+                    runOnUiThread {
+                        Toast.makeText(this, "Đang tải: $resolvedTitle", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onRenderProcessCrashed = {
@@ -300,29 +402,57 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 webViewClient.handleUrlNavigation(uri)
             },
             onMediaPermissionRequested = { request ->
-                pendingMediaPermRequest = request
-                val allowed = request.resources.filter {
-                    it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID
-                }.toTypedArray()
-                if (allowed.isNotEmpty()) {
-                    request.grant(allowed)
+                val originHost = request.origin?.host?.lowercase().orEmpty()
+                val isVouyOrigin = originHost == "vouy.io.vn" || originHost.endsWith(".vouy.io.vn")
+                val wantsAudio = request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
+                if (isVouyOrigin && wantsAudio) {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(request.resources)
+                    } else {
+                        pendingMediaPermRequest = request
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
                 } else {
-                    request.deny()
+                    val safeOnly = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }.toTypedArray()
+                    if (safeOnly.isNotEmpty()) request.grant(safeOnly) else request.deny()
                 }
             }
         )
 
-        // Xử lý tải file HTTP trực tiếp (kèm Cookie phiên đăng nhập)
+        // A5 + B6: Bắt cả link tải Pháp Thoại CMS lẫn blob: URL từ bất kỳ thư viện Studio nào
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             if (url.startsWith("blob:") || url.startsWith("data:")) {
-                // Đã được ChunkedBlobExporter trong android-bridge.js xử lý tự động
+                val guessedName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val qUrl = org.json.JSONObject.quote(url)
+                val qName = org.json.JSONObject.quote(guessedName)
+                val qMime = org.json.JSONObject.quote(mimeType ?: "")
+                wv.evaluateJavascript("window.__VOUY_EXPORT_BLOB__ && window.__VOUY_EXPORT_BLOB__($qUrl, $qName, $qMime);", null)
                 return@setDownloadListener
             }
+
+            val parsedUri = Uri.parse(url)
+            val cmsRecordId = VouyWebViewClient.extractCmsAudioRecordId(parsedUri)
+            if (cmsRecordId != null) {
+                val cleanUrl = parsedUri.buildUpon().clearQuery().build().toString()
+                Toast.makeText(this, "Đang thêm Pháp Thoại vào kho tải về...", Toast.LENGTH_SHORT).show()
+                VouyApplication.instance.downloadRepository.enqueueFromCmsUrl(cmsRecordId, cleanUrl) { title ->
+                    runOnUiThread { Toast.makeText(this, "Đang tải: $title", Toast.LENGTH_SHORT).show() }
+                }
+                return@setDownloadListener
+            }
+
             enqueueHttpDownload(url, userAgent, contentDisposition, mimeType)
         }
     }
 
     private fun enqueueHttpDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            Toast.makeText(this, "Vui lòng cấp quyền lưu trữ rồi thử tải lại", Toast.LENGTH_SHORT).show()
+            return
+        }
         runCatching {
             val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
             val req = DownloadManager.Request(Uri.parse(url)).apply {
@@ -370,14 +500,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     true
                 }
                 R.id.nav_practice -> {
-                    showPracticeSheet()
-                    false
+                    showPracticeBottomSheet()
+                    true
                 }
                 R.id.nav_library -> {
                     setLibraryVisible(true)
                     true
                 }
                 else -> false
+            }
+        }
+
+        // B15: Bấm lại tab đang chọn -> cuộn lên đầu hoặc tải lại trang gốc của tab
+        binding.bottomNav.setOnItemReselectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_home -> callWebNavigation("home", "", "Trang Chủ")
+                R.id.nav_radio -> callWebNavigation("eco_reload", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
+                R.id.nav_blog -> callWebNavigation("eco_reload", "https://blog.vouy.io.vn/", "Vô Úy Blog")
+                R.id.nav_practice -> showPracticeBottomSheet()
+                R.id.nav_library -> binding.libraryPanel.rvDownloadedTracks.smoothScrollToPosition(0)
             }
         }
 
@@ -390,27 +531,152 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
     }
 
-    private fun showPracticeSheet() {
-        val options = arrayOf(
-            "Tiện Ích Niệm Kinh (niemkinh.vouy.io.vn)",
-            "Lịch Âm Lễ Phật LPĐSHV (lich.vouy.io.vn)",
-            "Kinh Văn Phật Giáo (k.vouy.io.vn)"
-        )
-        val urls = arrayOf(
-            "https://niemkinh.vouy.io.vn/",
-            "https://lich.vouy.io.vn/",
-            "https://k.vouy.io.vn/"
-        )
-        val titles = arrayOf("Tiện Ích Niệm Kinh", "Lịch Âm Lễ Phật", "Kinh Văn Phật Giáo")
+    // A6: Bottom Sheet Tu Học chuẩn Android mở chính xác Niệm Kinh, Lịch Âm & Kinh Văn k.vouy.io.vn
+    private fun showPracticeBottomSheet() {
+        val sheet = BottomSheetDialog(this)
+        val sheetBinding = DialogPracticeSheetBinding.inflate(LayoutInflater.from(this))
+        sheet.setContentView(sheetBinding.root)
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Tiện Ích Tu Học Vô Úy")
-            .setItems(options) { _, which ->
-                setLibraryVisible(false)
-                callWebNavigation("eco", urls[which], titles[which])
+        sheetBinding.cardPracticeNiemKinh.setOnClickListener {
+            sheet.dismiss()
+            setLibraryVisible(false)
+            callWebNavigation("eco", "https://niemkinh.vouy.io.vn/", "Tiện Ích Niệm Kinh")
+        }
+        sheetBinding.cardPracticeLich.setOnClickListener {
+            sheet.dismiss()
+            setLibraryVisible(false)
+            callWebNavigation("eco", "https://lich.vouy.io.vn/", "Lịch Âm Lễ Phật")
+        }
+        sheetBinding.cardPracticeKinhVan.setOnClickListener {
+            sheet.dismiss()
+            setLibraryVisible(false)
+            callWebNavigation("eco", "https://k.vouy.io.vn/", "Kinh Văn Phật Giáo")
+        }
+        sheet.show()
+    }
+
+    // A4: Trung Tâm Quyền Vô Úy (Thông báo, Vị trí, Micro, Bộ nhớ, Miễn tối ưu pin)
+    private fun showPermissionsCenterDialog() {
+        val dlgBinding = DialogPermissionsBinding.inflate(LayoutInflater.from(this))
+
+        fun refreshStatuses() {
+            val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            val locGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val storageGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
+
+            setPermText(dlgBinding.permRowNotification, "Thông báo (Radio nền, Tải file, Nhắc lịch)", notifGranted)
+            setPermText(dlgBinding.permRowLocation, "Vị trí gần đúng (Thời tiết địa phương)", locGranted)
+            setPermText(dlgBinding.permRowMic, "Micro thu âm (Phòng Thu Studio)", micGranted)
+            val storageLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                "Lưu trữ tệp (Tự động chuẩn Android 10+)"
+            } else {
+                "Lưu trữ tệp (Pháp Thoại & Studio)"
             }
-            .setNegativeButton("Đóng", null)
-            .show()
+            setPermText(dlgBinding.permRowStorage, storageLabel, storageGranted)
+            setPermText(dlgBinding.permRowBattery, "Chạy nền không bị tắt (Miễn tối ưu pin)", batteryExempt)
+        }
+
+        permissionsDialogRefresh = { refreshStatuses() }
+        refreshStatuses()
+
+        dlgBinding.permRowNotification.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                Toast.makeText(this, "Quyền Thông báo đã được bật sẵn", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dlgBinding.permRowLocation.setOnClickListener {
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        dlgBinding.permRowMic.setOnClickListener {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        dlgBinding.permRowStorage.setOnClickListener {
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            } else {
+                Toast.makeText(this, "Android 10+ tự động hỗ trợ lưu trữ an toàn không cần cấp quyền thủ công", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dlgBinding.permRowBattery.setOnClickListener {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }.onFailure {
+                runCatching {
+                    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    startActivity(i)
+                }
+            }
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dlgBinding.root)
+            .setPositiveButton("Hoàn tất", null)
+            .setNeutralButton("Cài đặt ứng dụng") { _, _ ->
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+            }
+            .create()
+        dialog.setOnDismissListener { permissionsDialogRefresh = null }
+        dialog.show()
+    }
+
+    private fun setPermText(tv: TextView, label: String, granted: Boolean) {
+        val badge = if (granted) "✅ Đã cấp" else "👉 Chạm để cấp"
+        tv.text = "$label\n$badge"
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun fetchAndSendNativeLocation() {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm == null) {
+            Toast.makeText(this, "Thiết bị không hỗ trợ định vị", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+        var best: Location? = null
+        for (p in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+            if (best == null || loc.time > best.time) best = loc
+        }
+
+        if (best != null) {
+            sendLocationToWeb(best.latitude, best.longitude)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val provider = when {
+                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                else -> null
+            }
+            if (provider != null) {
+                lm.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(this)) { loc ->
+                    if (loc != null) {
+                        sendLocationToWeb(loc.latitude, loc.longitude)
+                    } else {
+                        Toast.makeText(this, "Chưa lấy được vị trí — hãy bật GPS hoặc nhập tên thành phố", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                return
+            }
+        }
+        Toast.makeText(this, "Hãy bật dịch vụ Vị trí (GPS) trên máy hoặc nhập tên tỉnh/thành", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun sendLocationToWeb(lat: Double, lon: Double) {
+        binding.mainWebView.evaluateJavascript(
+            "window.__VOUY_ON_NATIVE_LOCATION__ && window.__VOUY_ON_NATIVE_LOCATION__($lat, $lon);",
+            null
+        )
     }
 
     private fun setupLibraryPanel() {
@@ -426,9 +692,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     audioController.playPlaylist(completed, idx)
                 }
             },
-            onMoreClick = { anchor, track ->
-                showTrackOptionsMenu(anchor, track)
-            }
+            onMoreClick = { anchor, track -> showTrackOptionsMenu(anchor, track) }
         )
 
         lib.rvDownloadedTracks.layoutManager = LinearLayoutManager(this)
@@ -473,16 +737,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             callWebNavigation("open_sidebar", "", "")
         }
 
-        lib.btnOpenSettings.setOnClickListener {
-            showSettingsDialog()
-        }
+        lib.btnOpenSettings.setOnClickListener { showSettingsDialog() }
     }
 
     private fun showTrackOptionsMenu(anchor: View, track: AudioTrack) {
         val popup = PopupMenu(this, anchor)
-        if (track.status == DownloadStatus.FAILED) {
-            popup.menu.add(0, 1, 0, "Thử tải lại")
-        }
+        if (track.status == DownloadStatus.FAILED) popup.menu.add(0, 1, 0, "Thử tải lại")
         if (track.status == DownloadStatus.COMPLETED) {
             popup.menu.add(0, 2, 1, "Lưu bản sao vào Music/VoUy")
             popup.menu.add(0, 3, 2, "Chia sẻ tệp MP3")
@@ -498,8 +758,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 }
                 2 -> {
                     val uri = repo.exportToDeviceMusic(track)
-                    val msg = if (uri != null) "Đã lưu vào thư mục Music/VoUy" else "Không thể xuất tệp lúc này"
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, if (uri != null) "Đã lưu vào Music/VoUy" else "Không thể xuất tệp lúc này", Toast.LENGTH_SHORT).show()
                 }
                 3 -> shareLocalAudioFile(track)
                 4 -> {
@@ -507,9 +766,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         .setTitle("Xóa Pháp Thoại đã tải?")
                         .setMessage("Xóa \"${track.title}\" khỏi bộ nhớ ngoại tuyến của ứng dụng?")
                         .setPositiveButton("Xóa") { _, _ ->
-                            if (audioController.state.value.trackId == track.id) {
-                                audioController.stopPlayback()
-                            }
+                            if (audioController.state.value.trackId == track.id) audioController.stopPlayback()
                             repo.deleteTrack(track.id)
                             Toast.makeText(this, "Đã xóa tệp khỏi máy", Toast.LENGTH_SHORT).show()
                         }
@@ -545,10 +802,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private fun showSettingsDialog() {
         val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
         val repo = VouyApplication.instance.downloadRepository
+        val chHour = prefs.getInt("chant_hour", 19)
+        val chMin = prefs.getInt("chant_minute", 30)
+        val timeLabel = String.format(Locale.US, "%02d:%02d", chHour, chMin)
 
         val labels = arrayOf(
             "Nhắc ngày Mùng 1, Rằm & Lễ Phật (LPĐSHV)",
-            "Nhắc thời khóa Niệm Kinh hàng ngày (19:00)",
+            "Nhắc thời khóa Niệm Kinh hằng ngày ($timeLabel)",
             "Thông báo khi có Pháp Thoại mới",
             "Thông báo khi có Bài Viết Blog mới",
             "Chỉ tải Pháp Thoại khi có Wi-Fi"
@@ -562,11 +822,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         )
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Cài Đặt Thông Báo & Tải Về")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                checked[which] = isChecked
-            }
-            .setPositiveButton("Lưu cài đặt") { _, _ ->
+            .setTitle("Cài Đặt Vô Úy")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("Lưu") { _, _ ->
                 prefs.edit()
                     .putBoolean("remind_lunar", checked[0])
                     .putBoolean("remind_daily_chant", checked[1])
@@ -574,14 +832,34 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     .putBoolean("push_blog", checked[3])
                     .apply()
                 repo.setWifiOnlyEnabled(checked[4])
+                LunarReminderScheduler.scheduleAll(this)
                 VouyFirebaseMessagingService.syncTopicSubscriptions(this)
                 Toast.makeText(this, "Đã lưu cài đặt Vô Úy", Toast.LENGTH_SHORT).show()
             }
-            .setNeutralButton("Đổi Sáng/Tối") { _, _ ->
-                callWebNavigation("toggle_theme", "", "")
-            }
-            .setNegativeButton("Đóng", null)
+            .setNeutralButton("Cấp quyền") { _, _ -> showPermissionsCenterDialog() }
+            .setNegativeButton("Giờ niệm kinh") { _, _ -> showChantTimePicker() }
             .show()
+    }
+
+    private fun showChantTimePicker() {
+        val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+        val picker = MaterialTimePicker.Builder()
+            .setTimeFormat(TimeFormat.CLOCK_24H)
+            .setHour(prefs.getInt("chant_hour", 19))
+            .setMinute(prefs.getInt("chant_minute", 30))
+            .setTitleText("Chọn giờ nhắc Niệm Kinh hằng ngày")
+            .build()
+        picker.addOnPositiveButtonClickListener {
+            prefs.edit()
+                .putInt("chant_hour", picker.hour)
+                .putInt("chant_minute", picker.minute)
+                .putBoolean("remind_daily_chant", true)
+                .apply()
+            LunarReminderScheduler.scheduleAll(this)
+            val label = String.format(Locale.US, "%02d:%02d", picker.hour, picker.minute)
+            Toast.makeText(this, "Đã đặt lịch nhắc Niệm Kinh lúc $label", Toast.LENGTH_SHORT).show()
+        }
+        picker.show(supportFragmentManager, "vouy_chant_time")
     }
 
     private fun setupMiniPlayer() {
@@ -590,6 +868,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.btnMiniClose.setOnClickListener { audioController.stopPlayback() }
         binding.btnMiniSpeed.setOnClickListener { showSpeedDialog() }
         binding.btnMiniTimer.setOnClickListener { showSleepTimerDialog() }
+        binding.btnMiniDownload.setOnClickListener {
+            val current = audioController.getCurrentTrackModel()
+            if (current != null && current.remoteUrl.isNotBlank()) {
+                VouyApplication.instance.downloadRepository.enqueueDownload(current)
+                Toast.makeText(this, "Đang tải: ${current.title}", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Bài này đã có trong máy", Toast.LENGTH_SHORT).show()
+            }
+        }
         binding.miniPlayerCard.setOnClickListener {
             if (!isLibraryVisible && audioController.state.value.isOfflineSource) {
                 binding.bottomNav.selectedItemId = R.id.nav_library
@@ -599,12 +886,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun showSpeedDialog() {
         val speeds = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-        val labels = arrayOf("0.75x (Chậm)", "1.0x (Chuẩn)", "1.25x", "1.5x (Nhanh)", "1.75x", "2.0x")
+        val labels = arrayOf("0.75x (Chậm)", "1x (Chuẩn)", "1.25x", "1.5x (Nhanh)", "1.75x", "2x")
         MaterialAlertDialogBuilder(this)
             .setTitle("Tốc Độ Phát Pháp Thoại")
-            .setItems(labels) { _, which ->
-                audioController.setPlaybackSpeed(speeds[which])
-            }
+            .setItems(labels) { _, which -> audioController.setPlaybackSpeed(speeds[which]) }
             .show()
     }
 
@@ -615,8 +900,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             .setTitle("Hẹn Giờ Tắt Pháp Thoại")
             .setItems(labels) { _, which ->
                 audioController.setSleepTimerMinutes(mins[which])
-                val msg = if (mins[which] == 0) "Đã tắt hẹn giờ" else "Sẽ tự dừng sau ${mins[which]} phút"
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    if (mins[which] == 0) "Đã tắt hẹn giờ" else "Sẽ tự dừng sau ${mins[which]} phút",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
             .show()
     }
@@ -688,8 +976,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         } else ""
         binding.miniPlayerSub.text = "$sourceLabel • $clock$sleepSuffix"
 
+        binding.btnMiniDownload.visibility = if (state.isOfflineSource) View.GONE else View.VISIBLE
         binding.btnMiniPlayPause.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-        binding.btnMiniSpeed.text = String.format(Locale.US, "%.2gx", state.playbackSpeed)
+        // B22: Hiển thị chính xác 1.25x, 1.75x, 1x
+        binding.btnMiniSpeed.text = "${speedFormatter.format(state.playbackSpeed)}x"
         binding.miniPlayerProgress.progress = if (state.durationMs > 0L) {
             ((state.currentPositionMs * 1000L) / state.durationMs).toInt().coerceIn(0, 1000)
         } else 0
@@ -744,25 +1034,45 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.bottomNav.visibility = if (enabled) View.GONE else View.VISIBLE
         binding.bottomNavDivider.visibility = if (enabled) View.GONE else View.VISIBLE
         binding.btnExitStudioBar.visibility = if (enabled) View.VISIBLE else View.GONE
-        if (enabled) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun updateOfflineBanner(isOffline: Boolean) {
         binding.offlineBanner.visibility = if (isOffline) View.VISIBLE else View.GONE
     }
 
+    // A6: Hàng đợi điều hướng đảm bảo bấm bất kỳ tab nào (kể cả Kinh Văn k.vouy.io.vn) không bao giờ bị nuốt
     private fun callWebNavigation(action: String, url: String, title: String) {
+        if (!isBridgeReady) {
+            pendingNavCommand = Triple(action, url, title)
+            mainHandler.postDelayed({
+                val queued = pendingNavCommand ?: return@postDelayed
+                if (queued.first == action && queued.second == url) {
+                    pendingNavCommand = null
+                    executeWebNavigationJs(queued.first, queued.second, queued.third)
+                }
+            }, 1500L)
+            return
+        }
+        executeWebNavigationJs(action, url, title)
+    }
+
+    private fun executeWebNavigationJs(action: String, url: String, title: String) {
         val jsAction = escapeJs(action)
         val jsUrl = escapeJs(url)
         val jsTitle = escapeJs(title)
         binding.mainWebView.evaluateJavascript(
-            "window.__VOUY_NAVIGATE_FROM_NATIVE__ && window.__VOUY_NAVIGATE_FROM_NATIVE__('$jsAction', '$jsUrl', '$jsTitle');",
-            null
-        )
+            "(function(){ return window.__VOUY_NAVIGATE_FROM_NATIVE__ ? window.__VOUY_NAVIGATE_FROM_NATIVE__('$jsAction', '$jsUrl', '$jsTitle') : false; })()"
+        ) { result ->
+            // Dự phòng tối thượng nếu trang chủ chưa khởi tạo xong hàm openEcosystemApp
+            if (result != "true" && action == "eco" && url.startsWith("https://")) {
+                binding.mainWebView.evaluateJavascript(
+                    "typeof openEcosystemApp === 'function' && openEcosystemApp(null, '$jsUrl', '$jsTitle', 'fa-spa', '');",
+                    null
+                )
+            }
+        }
     }
 
     private fun pushDownloadStatesToWeb() {
@@ -790,29 +1100,20 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         val dataUri = intent.data?.toString() ?: return
         if (dataUri.startsWith("https://") && dataUri != HOME_URL && dataUri != "https://vouy.io.vn") {
-            if (isInitialLaunch) {
-                pendingDeepLinkUrl = dataUri
-            } else {
-                navigateToWebUrl(dataUri)
-            }
+            if (isInitialLaunch) pendingDeepLinkUrl = dataUri else navigateToWebUrl(dataUri)
         }
     }
 
     private fun navigateToWebUrl(url: String) {
         val host = Uri.parse(url).host?.lowercase().orEmpty()
         setLibraryVisible(false)
-        if (host.endsWith(".vouy.io.vn")) {
-            callWebNavigation("eco", url, "Vô Úy")
-        } else if (host == "vouy.io.vn") {
-            callWebNavigation("home", "", "Trang Chủ")
-        }
+        if (host.endsWith(".vouy.io.vn")) callWebNavigation("eco", url, "Vô Úy")
+        else if (host == "vouy.io.vn") callWebNavigation("home", "", "Trang Chủ")
     }
 
     private fun registerNetworkMonitor() {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-        val req = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
+        val req = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
         runCatching {
             cm.registerNetworkCallback(req, networkCallback)
             networkCallbackRegistered = true
@@ -826,28 +1127,57 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         networkCallbackRegistered = false
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    // B5: Đổi màu hệ thống Native trực tiếp KHÔNG tạo lại Activity -> 0 nháy màn hình, 0 tải lại WebView!
+    private fun applyLiveNativeTheme(isDark: Boolean) {
+        val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
+        val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+
+        binding.rootContainer.setBackgroundColor(paperColor)
+        binding.mainWebView.setBackgroundColor(paperColor)
+        binding.bottomNav.setBackgroundColor(surfaceColor)
+        binding.miniPlayerCard.setCardBackgroundColor(surfaceColor)
+        binding.miniPlayerTitle.setTextColor(inkColor)
+        binding.miniPlayerSub.setTextColor(mutedColor)
+        binding.libraryPanel.root.setBackgroundColor(paperColor)
+
+        val navColors = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(clayColor, mutedColor)
+        )
+        binding.bottomNav.itemIconTintList = navColors
+        binding.bottomNav.itemTextColor = navColors
+
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        insetsController.isAppearanceLightStatusBars = !isDark
+        insetsController.isAppearanceLightNavigationBars = !isDark
+    }
+
+    // =========================================================================
+    // BridgeCallbacks
+    // =========================================================================
+
+    override fun onBridgeReady() {
+        runOnUiThread {
+            isBridgeReady = true
+            isFirstPaintReady = true
+            pendingNavCommand?.let { (action, url, title) ->
+                pendingNavCommand = null
+                executeWebNavigationJs(action, url, title)
             }
         }
     }
 
-    // =========================================================================
-    // BridgeCallbacks — Nhận sự kiện từ Web (android-bridge.js)
-    // =========================================================================
-
     override fun onThemeChanged(mode: String) {
         runOnUiThread {
             val isDark = mode == "dark"
-            val desiredNight = if (isDark) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-            if (AppCompatDelegate.getDefaultNightMode() != desiredNight) {
-                AppCompatDelegate.setDefaultNightMode(desiredNight)
-            }
-            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-            insetsController.isAppearanceLightStatusBars = !isDark
-            insetsController.isAppearanceLightNavigationBars = !isDark
+            getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+                .edit()
+                .putString("theme_mode", if (isDark) "dark" else "light")
+                .apply()
+            applyLiveNativeTheme(isDark)
         }
     }
 
@@ -862,10 +1192,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runOnUiThread { audioController.togglePlayPause() }
     }
 
+    override fun onPauseAudioPlayback() {
+        runOnUiThread { audioController.pausePlayback() }
+    }
+
     override fun onDownloadAudioTrack(track: AudioTrack) {
         runOnUiThread {
             VouyApplication.instance.downloadRepository.enqueueDownload(track)
-            Toast.makeText(this, "Bắt đầu tải: ${track.title}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đang tải về máy: ${track.title}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -900,9 +1234,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runOnUiThread { setStudioFullscreen(isStudio) }
     }
 
+    // B16: Đồng bộ tab BottomNav khi người dùng bấm menu/link bên trong Web
+    override fun onRouteChanged(host: String, mode: String) {
+        runOnUiThread {
+            if (isLibraryVisible) return@runOnUiThread
+            val menuId = when {
+                mode == "home" -> R.id.nav_home
+                host == "radio.vouy.io.vn" -> R.id.nav_radio
+                host == "blog.vouy.io.vn" -> R.id.nav_blog
+                host in setOf("niemkinh.vouy.io.vn", "lich.vouy.io.vn", "k.vouy.io.vn") -> R.id.nav_practice
+                else -> null
+            }
+            if (menuId != null) {
+                binding.bottomNav.menu.findItem(menuId)?.isChecked = true
+            }
+        }
+    }
+
     override fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String) {
         runOnUiThread {
-            isLoggedInWeb = loggedIn
             val lib = binding.libraryPanel
             if (loggedIn) {
                 lib.tvToolsTitle.text = "Phòng Hoằng Pháp & Công Cụ (${if (role == "super_admin") "Admin" else "Thành viên"})"
@@ -916,6 +1266,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     override fun onSyncLunarCalendarData(rawMarkdown: String) {
         VouyApplication.instance.snapshotStore.saveLunarCalendarRaw(rawMarkdown)
+    }
+
+    override fun onRequestCurrentLocation() {
+        runOnUiThread {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                fetchAndSendNativeLocation()
+            } else {
+                pendingLocationToWeb = true
+                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+        }
     }
 
     override fun onFileSavedToast(fileName: String) {

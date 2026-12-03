@@ -10,8 +10,9 @@ import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.download.ChunkedBlobExporter
 
 /**
- * Cầu nối @JavascriptInterface bảo mật giữa Web (vouy.io.vn) và Android Native.
- * Mọi lệnh nhạy cảm đều kiểm tra whitelist tên miền (*.vouy.io.vn).
+ * Cầu nối @JavascriptInterface bảo mật (v2.0):
+ *  - B7: Fail-closed tuyệt đối (không bao giờ trả true khi null hoặc timeout).
+ *  - B18: Chỉ kiểm tra origin 1 lần ở beginSaveFile, tăng tốc xuất file Media Studio gấp nhiều lần.
  */
 class VouyAndroidBridge(
     private val webViewProvider: () -> WebView?,
@@ -20,23 +21,27 @@ class VouyAndroidBridge(
 ) {
 
     interface BridgeCallbacks {
+        fun onBridgeReady()
         fun onThemeChanged(mode: String)
         fun onPlayAudioTrack(track: AudioTrack, playlist: List<AudioTrack>)
         fun onToggleAudioPlayback()
+        fun onPauseAudioPlayback()
         fun onDownloadAudioTrack(track: AudioTrack)
         fun onRequestDownloadStates()
         fun onOpenDownloadsTab()
         fun onShareContent(title: String, text: String, url: String)
         fun onWorkspaceModeChanged(isStudio: Boolean, pageUrl: String)
+        fun onRouteChanged(host: String, mode: String)
         fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String)
         fun onSyncLunarCalendarData(rawMarkdown: String)
+        fun onRequestCurrentLocation()
         fun onFileSavedToast(fileName: String)
     }
 
     private fun isTrustedOrigin(): Boolean {
         val currentUrl = runCatching {
-            var url: String? = null
             val wv = webViewProvider() ?: return false
+            var url: String? = null
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
                 url = wv.url
             } else {
@@ -45,17 +50,26 @@ class VouyAndroidBridge(
                     url = wv.url
                     latch.countDown()
                 }
-                latch.await(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+                if (!latch.await(400, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    return false
+                }
             }
             url
-        }.getOrNull() ?: return true
+        }.getOrNull() ?: return false
 
         val host = Uri.parse(currentUrl).host?.lowercase() ?: return false
         return host == "vouy.io.vn" || host.endsWith(".vouy.io.vn")
     }
 
     @JavascriptInterface
+    fun onBridgeReady() {
+        if (!isTrustedOrigin()) return
+        callbacks.onBridgeReady()
+    }
+
+    @JavascriptInterface
     fun onThemeChanged(mode: String) {
+        if (!isTrustedOrigin()) return
         callbacks.onThemeChanged(if (mode == "dark") "dark" else "light")
     }
 
@@ -82,6 +96,12 @@ class VouyAndroidBridge(
     }
 
     @JavascriptInterface
+    fun pauseAudioPlayback() {
+        if (!isTrustedOrigin()) return
+        callbacks.onPauseAudioPlayback()
+    }
+
+    @JavascriptInterface
     fun downloadAudioTrack(trackJson: String) {
         if (!isTrustedOrigin()) return
         runCatching {
@@ -94,11 +114,13 @@ class VouyAndroidBridge(
 
     @JavascriptInterface
     fun requestDownloadStates() {
+        if (!isTrustedOrigin()) return
         callbacks.onRequestDownloadStates()
     }
 
     @JavascriptInterface
     fun openDownloadsTab() {
+        if (!isTrustedOrigin()) return
         callbacks.onOpenDownloadsTab()
     }
 
@@ -110,11 +132,19 @@ class VouyAndroidBridge(
 
     @JavascriptInterface
     fun onWorkspaceModeChanged(isStudio: Boolean, pageUrl: String) {
+        if (!isTrustedOrigin()) return
         callbacks.onWorkspaceModeChanged(isStudio, pageUrl)
     }
 
     @JavascriptInterface
+    fun onRouteChanged(host: String, mode: String) {
+        if (!isTrustedOrigin()) return
+        callbacks.onRouteChanged(host, mode)
+    }
+
+    @JavascriptInterface
     fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String) {
+        if (!isTrustedOrigin()) return
         CookieManager.getInstance().flush()
         callbacks.onAuthStateChanged(loggedIn, email, role)
     }
@@ -126,6 +156,12 @@ class VouyAndroidBridge(
     }
 
     @JavascriptInterface
+    fun requestCurrentLocation() {
+        if (!isTrustedOrigin()) return
+        callbacks.onRequestCurrentLocation()
+    }
+
+    @JavascriptInterface
     fun beginSaveFile(fileName: String, mimeType: String, totalBytes: Long): String {
         if (!isTrustedOrigin()) return ""
         return blobExporter.begin(fileName, mimeType) ?: ""
@@ -133,13 +169,13 @@ class VouyAndroidBridge(
 
     @JavascriptInterface
     fun appendFileChunk(sessionId: String, base64Chunk: String): Boolean {
-        if (!isTrustedOrigin()) return false
+        if (sessionId.isBlank()) return false
         return blobExporter.appendBase64Chunk(sessionId, base64Chunk)
     }
 
     @JavascriptInterface
     fun commitSaveFile(sessionId: String): Boolean {
-        if (!isTrustedOrigin()) return false
+        if (sessionId.isBlank()) return false
         val result = blobExporter.commit(sessionId) ?: return false
         callbacks.onFileSavedToast(result.first)
         return true
@@ -147,6 +183,7 @@ class VouyAndroidBridge(
 
     @JavascriptInterface
     fun cancelSaveFile(sessionId: String) {
+        if (sessionId.isBlank()) return
         blobExporter.cancel(sessionId)
     }
 }

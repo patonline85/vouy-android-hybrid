@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Quyền mạng & thông báo chuẩn Android 8 - Android 15+ -->
+    <!-- Quyền mạng, Media3, Thông báo, Vị trí thời tiết, Micro Studio -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -11,8 +11,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Chỉ dùng cho Android 9 trở xuống; Android 10+ dùng MediaStore & SAF không cần quyền bộ nhớ -->
+    <!-- Chỉ dùng cho Android 8-9; Android 10+ dùng MediaStore & SAF chuẩn Google Play -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
@@ -20,6 +21,8 @@
     <application
         android:name=".VouyApplication"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -42,7 +45,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Android App Links cho hệ sinh thái vouy.io.vn -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -70,13 +72,13 @@
             </intent-filter>
         </service>
 
-        <!-- WorkManager Foreground Service cho Tải Pháp Thoại Nền (Android 14+) -->
+        <!-- WorkManager Foreground Service cho Tải Pháp Thoại Nền -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
-        <!-- Firebase Cloud Messaging (Dùng chung dự án gemini-key-manager) -->
+        <!-- Firebase Cloud Messaging -->
         <service
             android:name=".notifications.VouyFirebaseMessagingService"
             android:exported="false">
@@ -95,7 +97,12 @@
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="vouy_updates_channel" />
 
-        <!-- Khôi phục lịch nhắc Âm Lịch / Niệm Kinh sau khi khởi động lại máy -->
+        <!-- Nhận hẹn giờ nhắc Lịch Âm LPĐSHV & Niệm Kinh hằng ngày -->
+        <receiver
+            android:name=".notifications.LunarAlarmReceiver"
+            android:exported="false" />
+
+        <!-- Khôi phục lịch nhắc sau khi khởi động lại máy -->
         <receiver
             android:name=".notifications.BootReminderReceiver"
             android:exported="true">
@@ -104,7 +111,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Chia sẻ file Pháp Thoại / Media đã xuất an toàn -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

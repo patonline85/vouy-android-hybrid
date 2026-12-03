@@ -24,4 +24,13 @@ class LunarParserTest {
         assertEquals("01/01", parsed["17/02"]?.lunarKey)
         assertEquals(21, parsed["03/03"]?.maxCount)
     }
+
+    @Test
+    fun parseLpdshvMarkdown_handlesJsonWrappedCachePayload() {
+        val jsonPayload = """{"ts":1764740000000,"text":"| Ngày dương lịch | Thứ | Âm lịch | Ngày lễ | Số biến | Ghi chú |\n|---|---|---|---|---|---|\n| 31/05/2026 | CN | 15/04 | Phật Đản | 49 biến | Đại lễ |"}"""
+        val parsed = LunarReminderScheduler.parseLpdshvMarkdown(jsonPayload)
+        assertEquals(1, parsed.size)
+        assertEquals("Phật Đản", parsed["31/05"]?.eventName)
+        assertEquals(49, parsed["31/05"]?.maxCount)
+    }
 }

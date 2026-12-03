@@ -3,7 +3,9 @@ package vn.io.vouy.app
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
 import vn.io.vouy.app.data.OfflineSnapshotStore
 import vn.io.vouy.app.data.VouyDatabaseHelper
 import vn.io.vouy.app.download.DownloadRepository
@@ -19,13 +21,23 @@ class VouyApplication : Application() {
         private set
 
     override fun onCreate() {
+        applySavedNightModeBeforeUi()
         super.onCreate()
         instance = this
         createNotificationChannels()
         database = VouyDatabaseHelper(this)
         downloadRepository = DownloadRepository(this, database)
         snapshotStore = OfflineSnapshotStore(this)
-        LunarReminderScheduler.ensureScheduled(this)
+        LunarReminderScheduler.scheduleAll(this)
+    }
+
+    private fun applySavedNightModeBeforeUi() {
+        val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+        when (prefs.getString("theme_mode", "system")) {
+            "dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
+            "light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        }
     }
 
     private fun createNotificationChannels() {

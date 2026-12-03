@@ -7,7 +7,7 @@
     android:background="@color/vouy_paper"
     android:orientation="vertical">
 
-    <!-- Thanh trạng thái Offline mỏng, lịch sự -->
+    <!-- Thanh trạng thái Offline mỏng -->
     <LinearLayout
         android:id="@+id/offlineBanner"
         android:layout_width="match_parent"
@@ -16,7 +16,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="6dp"
+        android:paddingVertical="5dp"
         android:visibility="gone">
 
         <TextView
@@ -28,7 +28,7 @@
             android:maxLines="1"
             android:text="@string/offline_banner_text"
             android:textColor="@color/vouy_on_clay"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
@@ -38,22 +38,22 @@
             android:paddingStart="10dp"
             android:text="Mở Kho Tải"
             android:textColor="@color/vouy_on_clay"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Thanh tiến trình tải trang siêu mảnh -->
+    <!-- Thanh tiến trình tải trang mảnh -->
     <ProgressBar
         android:id="@+id/pageProgressBar"
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
-        android:layout_height="2.5dp"
+        android:layout_height="2dp"
         android:indeterminate="false"
         android:max="100"
         android:progressTint="@color/vouy_clay"
         android:visibility="gone" />
 
-    <!-- Vùng nội dung chính: WebView (Hệ sinh thái) + Native Thư Viện Đã Tải -->
+    <!-- Vùng nội dung chính: WebView + Native Thư Viện Đã Tải -->
     <FrameLayout
         android:id="@+id/contentArea"
         android:layout_width="match_parent"
@@ -74,43 +74,44 @@
             android:layout_height="match_parent"
             android:visibility="gone" />
 
-        <!-- Nút thu gọn khi đang mở Studio toàn màn hình -->
+        <!-- Nút gọn ở mép trên cùng khi vào chế độ Studio toàn màn hình (không che nút Xuất ở đáy) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/btnExitStudioBar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="bottom|end"
-            android:layout_margin="14dp"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="6dp"
+            android:alpha="0.92"
             android:visibility="gone"
             app:cardBackgroundColor="@color/vouy_clay"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="6dp"
+            app:cardCornerRadius="14dp"
+            app:cardElevation="4dp"
             app:strokeWidth="0dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="14dp"
-                android:paddingVertical="8dp"
-                android:text="Hiện Thanh Menu"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="5dp"
+                android:text="▲ Hiện Thanh Menu"
                 android:textColor="@color/vouy_on_clay"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 
-    <!-- Trình phát thu gọn Native (đồng bộ Jetpack Media3 ExoPlayer - Online & Offline) -->
+    <!-- Trình phát thu gọn duy nhất (Jetpack Media3 ExoPlayer - Online & Offline) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/miniPlayerCard"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="10dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginHorizontal="8dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginBottom="3dp"
         android:visibility="gone"
         app:cardBackgroundColor="@color/vouy_surface"
-        app:cardCornerRadius="18dp"
-        app:cardElevation="4dp"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="3dp"
         app:strokeColor="@color/vouy_divider"
         app:strokeWidth="1dp">
 
@@ -133,19 +134,20 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="8dp">
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="6dp">
 
                 <ImageView
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:id="@+id/ivMiniLotus"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:contentDescription="@string/app_name"
                     android:src="@drawable/ic_vouy_logo" />
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="10dp"
+                    android:layout_marginHorizontal="8dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -156,7 +158,7 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:textColor="@color/vouy_ink"
-                        android:textSize="13sp"
+                        android:textSize="12.5sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -166,25 +168,34 @@
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:textColor="@color/vouy_ink_muted"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp" />
                 </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/btnMiniDownload"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Tải bài đang nghe"
+                    android:src="@drawable/ic_download"
+                    app:tint="@color/vouy_clay" />
 
                 <TextView
                     android:id="@+id/btnMiniSpeed"
                     android:layout_width="wrap_content"
-                    android:layout_height="28dp"
+                    android:layout_height="26dp"
                     android:background="@drawable/bg_pill_soft"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
-                    android:text="1.0x"
+                    android:paddingHorizontal="7dp"
+                    android:text="1x"
                     android:textColor="@color/vouy_clay"
-                    android:textSize="11sp"
+                    android:textSize="10.5sp"
                     android:textStyle="bold" />
 
                 <ImageButton
                     android:id="@+id/btnMiniTimer"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Hẹn giờ tắt"
                     android:src="@drawable/ic_timer"
@@ -192,8 +203,8 @@
 
                 <ImageButton
                     android:id="@+id/btnMiniPlayPause"
-                    android:layout_width="38dp"
-                    android:layout_height="38dp"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
                     android:background="@drawable/bg_pill_soft"
                     android:contentDescription="Phát hoặc Tạm dừng"
                     android:src="@drawable/ic_play"
@@ -201,8 +212,8 @@
 
                 <ImageButton
                     android:id="@+id/btnMiniNext"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Bài tiếp theo"
                     android:src="@drawable/ic_skip_next"
@@ -210,8 +221,8 @@
 
                 <ImageButton
                     android:id="@+id/btnMiniClose"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Đóng trình phát"
                     android:src="@drawable/ic_close"
@@ -220,24 +231,31 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Đường kẻ ngăn cách thanh điều hướng -->
+    <!-- Đường kẻ mảnh ngăn cách -->
     <View
         android:id="@+id/bottomNavDivider"
         android:layout_width="match_parent"
-        android:layout_height="1dp"
+        android:layout_height="0.75dp"
         android:background="@color/vouy_divider" />
 
-    <!-- Thanh Điều Hướng 5 Danh Mục Chuẩn Ứng Dụng Android -->
+    <!-- Thanh Điều Hướng 5 Mục Gọn 56dp (Tắt double bottom inset) -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="56dp"
+        android:minHeight="56dp"
         android:background="@color/vouy_surface"
         app:elevation="0dp"
         app:itemActiveIndicatorStyle="@null"
+        app:itemIconSize="21dp"
         app:itemIconTint="@color/nav_item_color"
+        app:itemPaddingBottom="6dp"
+        app:itemPaddingTop="6dp"
+        app:itemTextAppearanceActive="@style/VouyBottomNavTextActive"
+        app:itemTextAppearanceInactive="@style/VouyBottomNavTextInactive"
         app:itemTextColor="@color/nav_item_color"
         app:labelVisibilityMode="labeled"
-        app:menu="@menu/menu_bottom_nav" />
+        app:menu="@menu/menu_bottom_nav"
+        app:paddingBottomSystemWindowInsets="false" />
 
 </LinearLayout>

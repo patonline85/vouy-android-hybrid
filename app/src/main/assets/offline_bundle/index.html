@@ -29,7 +29,7 @@
 	<link rel="apple-touch-icon" href="/logo.png?v=3">
 	<link rel="icon" href="logo.png" type="image/png">
 	<script src="/vouy-theme.js?v=20261130c"></script>
-	<script src="/android-bridge.js?v=20261203a"></script>
+	<script src="/android-bridge.js?v=20261203b"></script>
 	<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDCZWXMH"></script>
 	<script>
 	  window.dataLayer = window.dataLayer || [];
@@ -1683,6 +1683,7 @@
                 try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
             }
             if (window.VouyLotusPlayer) window.VouyLotusPlayer.syncVisibility();
+            window.dispatchEvent(new CustomEvent('vouy:route-change', { detail: { host: 'vouy.io.vn', mode: 'home', url: 'https://vouy.io.vn/' } }));
         }
 
         function openEcosystemApp(event, url, title = 'Vô Úy', iconClass = 'fa-spa', gaEvent = '') {
@@ -1766,6 +1767,10 @@
             } catch (e) {}
 
             if (window.VouyLotusPlayer) window.VouyLotusPlayer.syncVisibility();
+            try {
+                const h = new URL(url).hostname.toLowerCase();
+                window.dispatchEvent(new CustomEvent('vouy:route-change', { detail: { host: h, mode: 'eco', url } }));
+            } catch (_e) {}
             return false;
         }
 
@@ -1872,6 +1877,7 @@
                 contentFrame.src = pageUrl;
             }
             if (window.VouyLotusPlayer) window.VouyLotusPlayer.syncVisibility();
+            window.dispatchEvent(new CustomEvent('vouy:route-change', { detail: { host: 'vouy.io.vn', mode: 'tool', url: pageUrl } }));
         }
 
         function hienThiMenuAdmin(role) {
@@ -2704,6 +2710,18 @@
                 setLocationStatus('fa-solid fa-location-crosshairs text-clay', 'Nhập vị trí để xem');
             }
 
+            window.__VOUY_SET_WEATHER_LOCATION__ = function(lat, lon, name) {
+                if (lat == null || lon == null) return;
+                const label = (name && String(name).trim()) ? String(name).trim() : 'Vị trí hiện tại';
+                try {
+                    localStorage.setItem('weather_lat', String(lat));
+                    localStorage.setItem('weather_lon', String(lon));
+                    localStorage.setItem('weather_name', label);
+                } catch (_e) {}
+                setLocationStatus('fa-solid fa-location-dot', label);
+                fetchWeather(lat, lon);
+            };
+
             // Tự động cập nhật lại thời tiết mỗi 15 phút
             setInterval(() => {
                 const lat = localStorage.getItem('weather_lat');
@@ -3321,6 +3339,12 @@
                     row.href = track.radioUrl;
                     row.title = track.title;
                     row.dataset.trackId = track.id;
+                    row.dataset.audioUrl = track.audioUrl;
+                    row.dataset.title = track.title;
+                    row.dataset.category = track.category;
+                    row.dataset.categoryName = track.categoryName;
+                    row.dataset.duration = track.duration;
+                    row.dataset.created = track.created;
                     row.className = 'radio-track-item group rounded-2xl bg-paper/90 hover:bg-white border border-clay/10 hover:border-clay/30 hover:shadow-paper px-3.5 py-2.5 sm:px-4 sm:py-3 transition-colors duration-200 text-left';
                     row.addEventListener('click', (e) => {
                         if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;

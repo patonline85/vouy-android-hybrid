@@ -11,10 +11,9 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 
 /**
- * Bộ đánh chặn thông minh đảm bảo:
- *  1. index.html luôn mở được kể cả khi mất mạng hoàn toàn (không bao giờ màn hình trắng hay vỡ CSS/Icon).
- *  2. Các thư viện giao diện lõi (Tailwind, FontAwesome, Lunar.js) luôn có bản dự phòng 0ms trong APK.
- *  3. Các trang công cụ bảo mật (protect-tools.js) KHÔNG được lưu trong APK -> giữ nguyên bảo mật 4 lớp.
+ * Bộ đánh chặn thông minh (v2.0):
+ *  - Khi Online: tải live từ vouy.io.vn (kể cả android-bridge.js mới nhất - B12) & tự cập nhật snapshot nền.
+ *  - Khi Offline: phục vụ trọn bộ index.html + CSS/JS/Font/Lunar từ Snapshot -> APK Bundle (0ms, 0 vỡ giao diện).
  */
 class OfflineMirrorInterceptor(
     private val context: Context,
@@ -35,19 +34,11 @@ class OfflineMirrorInterceptor(
         val path = uri.path ?: "/"
         val online = isNetworkAvailable()
 
-        // 1. Luôn phục vụ bản nội bộ siêu nhanh cho thư viện tĩnh CDN khi mất mạng (hoặc cho Lunar/FontAwesome)
+        // 1. Thư viện CDN tĩnh (Lunar.js luôn 0ms, FontAwesome & Tailwind offline 0ms)
         val cdnResponse = resolveCdnMirror(host, path, online)
         if (cdnResponse != null) return cdnResponse
 
-        // 2. android-bridge.js: luôn ưu tiên bản cục bộ đã đồng bộ mới nhất để cầu nối không bao giờ lỗi
-        if (host == "vouy.io.vn" && path == "/android-bridge.js") {
-            val stream = snapshotStore.openAsset("android-bridge.js") ?: snapshotStore.openSnapshotOrAsset("android-bridge.js")
-            if (stream != null) {
-                return buildResponse("application/javascript", stream)
-            }
-        }
-
-        // 3. Khi ĐANG CÓ MẠNG -> cho tải trực tiếp từ server vouy.io.vn (giữ nguyên bảo mật & dữ liệu thời gian thực)
+        // 2. Khi ONLINE -> để WebView tải bản mới nhất từ server vouy.io.vn (kể cả android-bridge.js)
         if (online) {
             if (host == "vouy.io.vn" && (path == "/" || path == "/index.html")) {
                 snapshotStore.refreshHomeSnapshotsInBackground()
@@ -55,12 +46,13 @@ class OfflineMirrorInterceptor(
             return null
         }
 
-        // 4. Khi MẤT MẠNG -> phục vụ đầy đủ giao diện index.html & tài nguyên tĩnh từ Snapshot / APK Bundle
+        // 3. Khi OFFLINE -> phục vụ đầy đủ Trang Chủ từ Snapshot / APK Bundle
         if (host == "vouy.io.vn") {
             val mappedFile = when (path) {
                 "/", "/index.html" -> "index.html"
                 "/vouy-theme.css" -> "vouy-theme.css"
                 "/vouy-theme.js" -> "vouy-theme.js"
+                "/android-bridge.js" -> "android-bridge.js"
                 "/manifest.json" -> "manifest.json"
                 "/logo.png" -> "logo.png"
                 "/facebook.svg" -> "facebook.svg"
@@ -74,19 +66,16 @@ class OfflineMirrorInterceptor(
                     return buildResponse(guessMime(mappedFile), stream)
                 }
             }
-            // Chặn request GTM/Analytics/API khi offline bằng phản hồi rỗng gọn nhẹ
             if (path.startsWith("/.netlify/") || path.startsWith("/api/")) {
                 return null
             }
         }
 
-        // 5. Khi mất mạng mà iframe gọi các trang ngoài (Fonts/GTM/Firebase) -> trả rỗng tránh treo loading
         if (host.contains("googletagmanager.com") || host.contains("fonts.googleapis.com") || host.contains("fonts.gstatic.com")) {
             val mime = if (host.contains("googleapis")) "text/css" else "application/javascript"
             return buildResponse(mime, ByteArrayInputStream(ByteArray(0)))
         }
 
-        // 6. Nếu mở iframe 1 subdomain trực tuyến khi đang mất mạng -> hiển thị thẻ thông báo gọn đẹp chuẩn Vô Úy
         if (request.isForMainFrame && host.endsWith(".vouy.io.vn")) {
             return buildResponse("text/html", ByteArrayInputStream(buildOfflineSubpageHtml(uri).toByteArray(Charsets.UTF_8)))
         }
@@ -95,17 +84,14 @@ class OfflineMirrorInterceptor(
     }
 
     private fun resolveCdnMirror(host: String, path: String, online: Boolean): WebResourceResponse? {
-        // Tailwind CDN -> khi offline phục vụ bản cục bộ 0ms
         if (host == "cdn.tailwindcss.com" && !online) {
             val stream = snapshotStore.openAsset("cdn/tailwindcss.js") ?: return null
             return buildResponse("application/javascript", stream, cors = true)
         }
-        // Lunar.js -> phục vụ cục bộ luôn để tính Lịch Âm tức thì (0ms, kể cả online hay offline)
         if (host == "unpkg.com" && path.contains("lunar")) {
             val stream = snapshotStore.openAsset("cdn/lunar.js") ?: return null
             return buildResponse("application/javascript", stream, cors = true)
         }
-        // FontAwesome CSS & Webfonts -> khi offline (hoặc tải nhanh) dùng bản trong APK
         if (host == "cdnjs.cloudflare.com" && path.contains("font-awesome")) {
             val localRel = when {
                 path.endsWith("all.min.css") -> "cdn/fontawesome/css/all.min.css"
@@ -125,9 +111,7 @@ class OfflineMirrorInterceptor(
     private fun buildResponse(mime: String, stream: InputStream, cors: Boolean = false): WebResourceResponse {
         val encoding = if (mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") || mime.contains("svg")) "UTF-8" else null
         val headers = mutableMapOf<String, String>()
-        if (cors) {
-            headers["Access-Control-Allow-Origin"] = "*"
-        }
+        if (cors) headers["Access-Control-Allow-Origin"] = "*"
         return WebResourceResponse(mime, encoding, 200, "OK", headers, stream)
     }
 

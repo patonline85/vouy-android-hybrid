@@ -15,7 +15,17 @@
 
     <style name="Theme.Vouy.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/vouy_paper</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_vouy_logo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/vouy_paper</item>
         <item name="postSplashScreenTheme">@style/Theme.Vouy</item>
+    </style>
+
+    <style name="VouyBottomNavTextActive" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">10.5sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="VouyBottomNavTextInactive" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">10sp</item>
     </style>
 </resources>

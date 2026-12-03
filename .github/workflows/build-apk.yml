@@ -10,13 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Tên phiên bản (VD: 1.0.0)"
+        description: "Tên phiên bản (để trống sẽ tự đặt 2.0.<run_number>)"
         required: false
-        default: "1.0.0"
-      version_code:
-        description: "Mã phiên bản số nguyên (VD: 1)"
-        required: false
-        default: "1"
+        default: ""
       publish_release:
         description: "Tự động đăng file APK lên GitHub Releases"
         required: false
@@ -36,7 +32,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -50,19 +46,17 @@ jobs:
         id: version
         shell: bash
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          VER_CODE="$((100 + ${{ github.run_number }}))"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ github.event.inputs.version_name }}" ]]; then
             VER_NAME="${{ github.event.inputs.version_name }}"
-            VER_CODE="${{ github.event.inputs.version_code }}"
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             VER_NAME="${GITHUB_REF_NAME#v}"
-            VER_CODE="${{ github.run_number }}"
           else
-            VER_NAME="1.0.${{ github.run_number }}"
-            VER_CODE="${{ github.run_number }}"
+            VER_NAME="2.0.${{ github.run_number }}"
           fi
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
-          echo "Building Vô Úy Android v${VER_NAME} (code ${VER_CODE})"
+          echo "Building Vô Úy Android v${VER_NAME} (versionCode=${VER_CODE})"
 
       - name: Configure Firebase google-services.json (if secret provided)
         shell: bash
@@ -73,7 +67,7 @@ jobs:
             echo "Decoding google-services.json from GitHub Secrets..."
             echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
           else
-            echo "No GOOGLE_SERVICES_JSON secret configured yet — building cleanly without google-services plugin."
+            echo "No GOOGLE_SERVICES_JSON secret configured — building cleanly without google-services plugin."
           fi
 
       - name: Prepare Android signing keystore
@@ -92,6 +86,8 @@ jobs:
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Public Certificate Fingerprints (for assetlinks.json & Firebase):"
+            keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -E "SHA1:|SHA256:" || true
           else
             echo "Generating ephemeral release keystore for direct APK install."
             PASS="vouyhybrid2026"
@@ -154,15 +150,17 @@ jobs:
         run: |
           TAG="v${{ steps.version.outputs.name }}"
           TITLE="Vô Úy Android ${TAG}"
-          NOTES="Bản build chính thức **Vô Úy Android Hybrid** (\`vn.io.vouy.app\`).
+          NOTES="Bản nâng cấp toàn diện **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
 
-          ### Điểm nổi bật
-          - **Hiển thị Trang Chủ ngoại tuyến 100%**: Tự động đồng bộ snapshot \`index.html\` kèm bộ CSS/Font/Lịch Âm nội bộ (không phụ thuộc mạng).
-          - **Nghe Pháp Thoại chạy nền (Jetpack Media3 ExoPlayer)**: Ổn định khi tắt màn hình, điều khiển khóa màn hình & Bluetooth, tự nhớ vị trí nghe dở, Hẹn giờ tắt, Tốc độ phát 0.75x–2.0x.
-          - **Kho Quản Lý Pháp Thoại Đã Tải Về**: Tải nền (WorkManager), lọc chuyên mục, tìm kiếm, phát ngoại tuyến tự động, xuất ra \`Music/VoUy\`, chia sẻ MP3, quản lý dung lượng.
-          - **Biên tập Media Studio ổn định**: Hỗ trợ chọn đa tệp (\`.srt\`, audio, video, PDF) và xuất file \`blob:\` dung lượng lớn theo mảnh 512KB thẳng vào bộ nhớ máy.
-          - **Thông báo & Tu Học**: Nhắc Mùng 1 / Rằm / Lễ Phật LPĐSHV offline + hỗ trợ Thông báo Đẩy FCM (\`gemini-key-manager\`).
-          - **Thanh điều hướng 5 mục chuẩn Android** & đồng bộ Sáng/Tối tức thì theo thiết kế Vô Úy."
+          ### Cải tiến nổi bật trong v2.0
+          - **Menu dưới gọn đẹp 56dp** (hết cộng trùng inset & dư khoảng trắng đáy Trang Chủ).
+          - **Splash & Logo Hoa Sen chuẩn 100% không bị cắt cánh** (bộ icon Adaptive + Monochrome Android 13+ + giữ Splash tới khi vẽ xong khung hình đầu).
+          - **Tải Pháp Thoại hoạt động 100%** trên cả Trang Chủ, trong tab Radio (\`?download=1\`) lẫn trực tiếp trên Mini Player.
+          - **Nghe Pháp Thoại thống nhất 1 trình phát duy nhất** qua Jetpack Media3 ExoPlayer (không hiện trùng 2 mini player, không phát chồng tiếng).
+          - **Tab Tu Học dạng Bottom Sheet mượt mà** mở chính xác Niệm Kinh, Lịch Âm và **Kinh Văn (\`k.vouy.io.vn\`)** có hàng đợi điều hướng chống nuốt thao tác.
+          - **Trung Tâm Quyền Vô Úy**: Thông báo, Vị trí GPS cho Thời tiết, Micro thu âm Studio, Bộ nhớ & Miễn tối ưu pin.
+          - **Đổi Sáng/Tối mượt không nháy, không tải lại WebView** + tự nạp Trang Chủ ngoại tuyến khi mạng lỗi/chập chờn.
+          - **Nhắc Lịch Âm LPĐSHV chuẩn giờ (19:00 & 06:00)** + chọn giờ nhắc Niệm Kinh hằng ngày."
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${{ steps.apk.outputs.file }}" --clobber

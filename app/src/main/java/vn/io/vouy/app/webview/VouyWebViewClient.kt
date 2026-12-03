@@ -15,14 +15,20 @@ import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import vn.io.vouy.app.R
+import vn.io.vouy.app.data.OfflineSnapshotStore
 
 class VouyWebViewClient(
     private val context: Context,
     private val offlineInterceptor: OfflineMirrorInterceptor,
+    private val snapshotStore: OfflineSnapshotStore,
     private val onPageLoadingChanged: (Boolean) -> Unit,
+    private val onFirstVisualCommit: () -> Unit,
     private val onPageFinishedCallback: (WebView, String) -> Unit,
+    private val onCmsAudioDownloadRequested: (recordId: String, audioUrl: String) -> Unit,
     private val onRenderProcessCrashed: () -> Unit
 ) : WebViewClient() {
+
+    private var offlineFallbackServedForCurrentLoad = false
 
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         if (request == null) return null
@@ -39,12 +45,19 @@ class VouyWebViewClient(
         val host = (uri.host ?: "").lowercase()
         val path = uri.path ?: ""
 
-        // 1. tel:, mailto:, intent:, sms: -> mở ứng dụng hệ thống
+        // 1. tel:, mailto:, intent:, sms:
         if (scheme != "http" && scheme != "https") {
             return openSystemIntent(uri)
         }
 
-        // 2. Trang đăng nhập Firebase Google Auth -> bắt buộc mở Chrome Custom Tabs (tránh lỗi disallowed_useragent)
+        // 2. A5: Bắt MỌI đường dẫn tải Pháp Thoại từ cms.vouy.io.vn (kể cả ?download=1 từ Radio target="_blank")
+        extractCmsAudioRecordId(uri)?.let { recordId ->
+            val cleanUrl = uri.buildUpon().clearQuery().build().toString()
+            onCmsAudioDownloadRequested(recordId, cleanUrl)
+            return true
+        }
+
+        // 3. Firebase Google Auth -> Chrome Custom Tabs
         if (host == "vouy.io.vn" && path.startsWith("/auth.html")) {
             openCustomTab(uri)
             return true
@@ -54,12 +67,12 @@ class VouyWebViewClient(
             return true
         }
 
-        // 3. Toàn bộ hệ sinh thái *.vouy.io.vn -> mở bên trong WebView
+        // 4. Hệ sinh thái *.vouy.io.vn -> mở bên trong WebView
         if (host == "vouy.io.vn" || host.endsWith(".vouy.io.vn")) {
             return false
         }
 
-        // 4. Liên kết mạng xã hội (Facebook, TikTok, YouTube, Zalo, Telegram) -> ưu tiên app gốc
+        // 5. Mạng xã hội -> ưu tiên app gốc
         if (
             host.contains("facebook.com") || host.contains("fb.com") ||
             host.contains("tiktok.com") || host.contains("youtube.com") ||
@@ -69,7 +82,7 @@ class VouyWebViewClient(
             if (openSystemIntent(uri)) return true
         }
 
-        // 5. Link bên ngoài khác -> mở Chrome Custom Tabs gọn đẹp đúng màu Vô Úy
+        // 6. Link ngoài -> Chrome Custom Tabs
         openCustomTab(uri)
         return true
     }
@@ -102,32 +115,76 @@ class VouyWebViewClient(
 
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
+        offlineFallbackServedForCurrentLoad = false
         onPageLoadingChanged(true)
+    }
+
+    override fun onPageCommitVisible(view: WebView?, url: String?) {
+        super.onPageCommitVisible(view, url)
+        onFirstVisualCommit()
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
         onPageLoadingChanged(false)
+        onFirstVisualCommit()
         CookieManager.getInstance().flush()
         if (view != null && url != null) {
             onPageFinishedCallback(view, url)
         }
     }
 
+    // B8: Mạng yếu / Captive Portal / DNS lỗi -> tự động nạp Trang Chủ Offline mượt mà, KHÔNG hiện "Webpage not available"
     override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
         super.onReceivedError(view, request, error)
         if (request?.isForMainFrame == true) {
             onPageLoadingChanged(false)
-            val url = request.url?.toString() ?: ""
-            // Nếu trang chủ vouy.io.vn lỗi kết nối (mạng chập chờn) -> nạp lại bản index.html Offline ngay
-            if (url.contains("vouy.io.vn") && !offlineInterceptor.isNetworkAvailable()) {
-                view?.reload()
-            }
+            onFirstVisualCommit()
+            serveOfflineHomeFallbackIfEligible(view, request.url)
+        }
+    }
+
+    override fun onReceivedHttpError(
+        view: WebView?,
+        request: WebResourceRequest?,
+        errorResponse: WebResourceResponse?
+    ) {
+        super.onReceivedHttpError(view, request, errorResponse)
+        if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 500) {
+            serveOfflineHomeFallbackIfEligible(view, request.url)
+        }
+    }
+
+    private fun serveOfflineHomeFallbackIfEligible(view: WebView?, uri: Uri?) {
+        if (view == null || offlineFallbackServedForCurrentLoad) return
+        val host = uri?.host?.lowercase().orEmpty()
+        val path = uri?.path ?: "/"
+        if (host == "vouy.io.vn" && (path == "/" || path == "/index.html")) {
+            val html = snapshotStore.readIndexHtmlString() ?: return
+            offlineFallbackServedForCurrentLoad = true
+            view.loadDataWithBaseURL("https://vouy.io.vn/", html, "text/html", "UTF-8", "https://vouy.io.vn/")
         }
     }
 
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
         onRenderProcessCrashed()
         return true
+    }
+
+    companion object {
+        private val CMS_PLAYLIST_FILE_REGEX = Regex("^/api/files/playlist/([^/]+)/([^/]+)$")
+
+        fun extractCmsAudioRecordId(uri: Uri): String? {
+            val host = uri.host?.lowercase() ?: return null
+            if (host != "cms.vouy.io.vn") return null
+            val path = uri.path ?: return null
+            val match = CMS_PLAYLIST_FILE_REGEX.find(path) ?: return null
+            val recordId = match.groupValues[1]
+            val fileName = match.groupValues[2].lowercase()
+            val isDownloadParam = uri.getQueryParameter("download") == "1"
+            val isAudioExt = fileName.endsWith(".mp3") || fileName.endsWith(".m4a") ||
+                fileName.endsWith(".aac") || fileName.endsWith(".ogg") || fileName.endsWith(".wav")
+            return if (isDownloadParam || isAudioExt) recordId else null
+        }
     }
 }

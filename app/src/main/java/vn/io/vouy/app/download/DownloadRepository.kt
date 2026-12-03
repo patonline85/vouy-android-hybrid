@@ -11,21 +11,37 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.VouyDatabaseHelper
 import java.io.File
+import java.net.URLDecoder
+import java.util.concurrent.TimeUnit
 
 class DownloadRepository(
     private val context: Context,
     private val db: VouyDatabaseHelper
 ) {
     private val prefs = context.getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
     private val _tracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     val tracks: StateFlow<List<AudioTrack>> = _tracks.asStateFlow()
 
@@ -64,6 +80,58 @@ class DownloadRepository(
         return if (file.exists() && file.length() > 0L) file else null
     }
 
+    /**
+     * A5: Tra cứu thông tin bài Pháp Thoại từ PocketBase khi người dùng bấm nút tải trong Radio
+     * rồi tự động đưa vào hàng đợi tải về kho ngoại tuyến.
+     */
+    fun enqueueFromCmsUrl(recordId: String, audioUrl: String, onQueued: (String) -> Unit) {
+        scope.launch {
+            var title = runCatching {
+                val seg = Uri.parse(audioUrl).lastPathSegment ?: "Pháp Thoại"
+                URLDecoder.decode(seg, "UTF-8").substringBeforeLast('.')
+            }.getOrDefault("Pháp Thoại Vô Úy")
+            var category = ""
+            var categoryName = "Pháp Thoại"
+            var duration = ""
+            var created = ""
+
+            runCatching {
+                val req = Request.Builder()
+                    .url("https://cms.vouy.io.vn/api/collections/playlist/records/$recordId")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        title = json.optString("title").trim().ifEmpty { title }
+                        category = json.optString("category").trim()
+                        categoryName = when (category) {
+                            "phat-phap-trong-doi-song" -> "Phật Pháp trong Đời Sống"
+                            "phap-thoai" -> "Trích Đoạn Pháp Thoại"
+                            "nhac-phat-giao" -> "Nhạc Phật Giáo"
+                            else -> "Pháp Thoại"
+                        }
+                        duration = json.optString("duration").trim()
+                        created = json.optString("created").trim()
+                    }
+                }
+            }
+
+            val track = AudioTrack(
+                id = recordId,
+                title = title,
+                category = category,
+                categoryName = categoryName,
+                durationText = duration,
+                createdDate = created,
+                remoteUrl = audioUrl,
+                status = DownloadStatus.QUEUED,
+                progress = 0
+            )
+            enqueueDownload(track)
+            onQueued(title)
+        }
+    }
+
     fun enqueueDownload(track: AudioTrack) {
         if (track.remoteUrl.isBlank()) return
         val existing = db.getTrack(track.id)
@@ -92,8 +160,10 @@ class DownloadRepository(
             .putString(AudioDownloadWorker.KEY_LOCAL_PATH, queued.localPath)
             .build()
 
+        // B21: setExpedited để Android 12+ không chặn tải khi chuyển sang nền
         val work = OneTimeWorkRequestBuilder<AudioDownloadWorker>()
             .setConstraints(constraints)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setInputData(input)
             .addTag("download_${queued.id}")
             .build()
@@ -121,10 +191,6 @@ class DownloadRepository(
         reloadFromDb()
     }
 
-    fun deleteTracks(ids: Collection<String>) {
-        ids.forEach { deleteTrack(it) }
-    }
-
     fun getTotalStorageBytes(): Long {
         return _tracks.value
             .filter { it.status == DownloadStatus.COMPLETED }
@@ -134,9 +200,6 @@ class DownloadRepository(
             }
     }
 
-    /**
-     * Xuất bản sao Pháp Thoại ra thư mục Music/VoUy công khai trên bộ nhớ máy qua MediaStore.
-     */
     fun exportToDeviceMusic(track: AudioTrack): Uri? {
         val src = File(track.localPath)
         if (!src.exists()) return null

@@ -1,19 +1,27 @@
 package vn.io.vouy.app.webview
 
+import android.app.Dialog
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Message
+import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.TextView
+import vn.io.vouy.app.R
 
 class VouyWebChromeClient(
     private val onProgressChangedCb: (Int) -> Unit,
     private val onFileChooserRequested: (ValueCallback<Array<Uri>>, FileChooserParams) -> Unit,
     private val onGeolocationRequested: (String, GeolocationPermissions.Callback) -> Unit,
-    private val onPopupUrlRequested: (Uri) -> Unit,
+    private val onPopupUrlRequested: (Uri) -> Boolean,
     private val onMediaPermissionRequested: (PermissionRequest) -> Unit
 ) : WebChromeClient() {
 
@@ -53,32 +61,87 @@ class VouyWebChromeClient(
         isUserGesture: Boolean,
         resultMsg: Message?
     ): Boolean {
-        // Bắt window.open('/auth.html', ...) hoặc target="_blank" để mở bằng Chrome Custom Tabs
         val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
         val ctx = view?.context ?: return false
-        val tempWebView = WebView(ctx)
-        tempWebView.webViewClient = object : android.webkit.WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                v: WebView?,
-                request: android.webkit.WebResourceRequest?
-            ): Boolean {
-                val uri = request?.url
-                if (uri != null) {
-                    onPopupUrlRequested(uri)
+
+        // B19 + A5: Popup cho phép giữ cửa sổ xem trước/in (about:blank) và bắt link tải CMS / auth.html chính xác
+        var popupDialog: Dialog? = null
+        val popupWebView = WebView(ctx).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    v: WebView?,
+                    request: android.webkit.WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return false
+                    if (onPopupUrlRequested(uri)) {
+                        popupDialog?.dismiss()
+                        v?.destroy()
+                        return true
+                    }
+                    return false
                 }
-                v?.destroy()
-                return true
+
+                override fun onPageFinished(v: WebView?, url: String?) {
+                    super.onPageFinished(v, url)
+                    if (url != null && url != "about:blank" && popupDialog == null) {
+                        val uri = Uri.parse(url)
+                        if (onPopupUrlRequested(uri)) {
+                            v?.destroy()
+                            return
+                        }
+                    }
+                    if (popupDialog == null && url == "about:blank") {
+                        popupDialog = showPopupDialog(ctx, this@apply)
+                    }
+                }
             }
         }
-        transport.webView = tempWebView
+
+        transport.webView = popupWebView
         resultMsg.sendToTarget()
         return true
     }
 
+    private fun showPopupDialog(ctx: android.content.Context, popupWebView: WebView): Dialog {
+        val dialog = Dialog(ctx, android.R.style.Theme_Material_Light_NoActionBar)
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setBackgroundColor(Color.WHITE)
+        }
+        val topBar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(24, 24, 16, 20)
+            setBackgroundColor(Color.parseColor("#8C4A4A"))
+        }
+        val title = TextView(ctx).apply {
+            text = "Cửa sổ xem trước — Vô Úy"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = ImageButton(ctx).apply {
+            setImageResource(R.drawable.ic_close)
+            setColorFilter(Color.WHITE)
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener {
+                dialog.dismiss()
+                popupWebView.destroy()
+            }
+        }
+        topBar.addView(title)
+        topBar.addView(closeBtn)
+        root.addView(topBar)
+        root.addView(popupWebView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(root)
+        dialog.setOnDismissListener { runCatching { popupWebView.destroy() } }
+        dialog.show()
+        return dialog
+    }
+
     companion object {
-        /**
-         * Xây dựng Intent chọn file tương thích mọi công cụ Media Studio (bao gồm .srt, .vtt, .mkv, .flac, .pdf, đa tệp).
-         */
         fun buildFileChooserIntent(params: FileChooserParams): Intent {
             val allowMultiple = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
             val rawTypes = params.acceptTypes
@@ -98,7 +161,6 @@ class VouyWebChromeClient(
                             ".mp4", ".mov", ".webm", ".mkv" -> mimeTypes.add("video/*")
                             ".png", ".jpg", ".jpeg", ".webp" -> mimeTypes.add("image/*")
                             ".pdf" -> mimeTypes.add("application/pdf")
-                            // Android không có MIME chuẩn cho .srt/.vtt -> cần wildcard */*
                             ".srt", ".vtt" -> {
                                 mimeTypes.add("text/plain")
                                 needsWildcard = true

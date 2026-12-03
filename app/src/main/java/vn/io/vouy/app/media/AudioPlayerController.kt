@@ -21,17 +21,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.io.vouy.app.VouyApplication
 import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.PlaybackUiState
 
-/**
- * Bộ điều phối phát Pháp Thoại hợp nhất:
- *  - Tự ưu tiên file Offline đã tải nếu có (0 tốn 4G, tua tức thì).
- *  - Nhớ vị trí nghe dở từng bài.
- *  - Hẹn giờ tắt (Sleep Timer) kèm hạ âm lượng êm dần (fade-out 5 giây cuối).
- *  - Chỉnh tốc độ phát 0.75x - 2.0x.
- */
 class AudioPlayerController(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -41,6 +35,7 @@ class AudioPlayerController(private val context: Context) {
     private var sleepTimerJob: Job? = null
     private var sleepEndTimeMs: Long = 0L
     private var pendingAction: (() -> Unit)? = null
+    private var currentTracksMap: Map<String, AudioTrack> = emptyMap()
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -70,45 +65,57 @@ class AudioPlayerController(private val context: Context) {
         controller = null
     }
 
+    fun getCurrentTrackModel(): AudioTrack? {
+        val id = _state.value.trackId
+        if (id.isBlank()) return null
+        return currentTracksMap[id]
+    }
+
+    // B25: Tra cứu SQLite & File trên Dispatchers.IO rồi mới nạp MediaController trên Main
     fun playPlaylist(tracks: List<AudioTrack>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
+        currentTracksMap = tracks.associateBy { it.id }
+
         val action: () -> Unit = playBlock@{
             val mc = controller ?: return@playBlock
-            val repo = VouyApplication.instance.downloadRepository
-            val db = VouyApplication.instance.database
-            val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+            scope.launch {
+                val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+                val (items, resumePos) = withContext(Dispatchers.IO) {
+                    val repo = VouyApplication.instance.downloadRepository
+                    val db = VouyApplication.instance.database
+                    val builtItems = tracks.map { track ->
+                        val localFile = repo.getCompletedLocalFile(track.id)
+                        val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(track.remoteUrl)
+                        val extras = Bundle().apply {
+                            putBoolean("is_offline", localFile != null)
+                            putString("category_name", track.categoryName)
+                            putString("remote_url", track.remoteUrl)
+                        }
+                        val metadata = MediaMetadata.Builder()
+                            .setTitle(track.title)
+                            .setArtist(track.categoryName.ifBlank { "Radio Vô Úy" })
+                            .setAlbumTitle("Radio Vô Úy Blog")
+                            .setArtworkUri(Uri.parse("https://vouy.io.vn/logo.png"))
+                            .setExtras(extras)
+                            .build()
 
-            val items = tracks.map { track ->
-                val localFile = repo.getCompletedLocalFile(track.id)
-                val uri = if (localFile != null) Uri.fromFile(localFile) else Uri.parse(track.remoteUrl)
-                val extras = Bundle().apply {
-                    putBoolean("is_offline", localFile != null)
-                    putString("category_name", track.categoryName)
+                        MediaItem.Builder()
+                            .setMediaId(track.id)
+                            .setUri(uri)
+                            .setMediaMetadata(metadata)
+                            .build()
+                    }
+                    val savedPos = db.getPlaybackPosition(tracks[safeIndex].id)
+                    Pair(builtItems, savedPos)
                 }
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.title)
-                    .setArtist(track.categoryName.ifBlank { "Radio Vô Úy" })
-                    .setAlbumTitle("Radio Vô Úy Blog")
-                    .setArtworkUri(Uri.parse("https://vouy.io.vn/logo.png"))
-                    .setExtras(extras)
-                    .build()
 
-                MediaItem.Builder()
-                    .setMediaId(track.id)
-                    .setUri(uri)
-                    .setMediaMetadata(metadata)
-                    .build()
+                mc.volume = 1.0f
+                mc.setMediaItems(items, safeIndex, if (resumePos > 4000L) resumePos else 0L)
+                mc.prepare()
+                mc.play()
+                publishState()
+                startTickerIfNeeded()
             }
-
-            val startTrack = tracks[safeIndex]
-            val resumePos = db.getPlaybackPosition(startTrack.id)
-
-            mc.volume = 1.0f
-            mc.setMediaItems(items, safeIndex, if (resumePos > 4000L) resumePos else 0L)
-            mc.prepare()
-            mc.play()
-            publishState()
-            startTickerIfNeeded()
         }
 
         if (controller != null) {
@@ -130,10 +137,17 @@ class AudioPlayerController(private val context: Context) {
         publishState()
     }
 
-    fun seekNext() {
+    fun pausePlayback() {
         controller?.let {
-            if (it.hasNextMediaItem()) it.seekToNextMediaItem()
+            if (it.isPlaying) {
+                it.pause()
+                publishState()
+            }
         }
+    }
+
+    fun seekNext() {
+        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
     }
 
     fun seekPrev() {
@@ -143,31 +157,15 @@ class AudioPlayerController(private val context: Context) {
         }
     }
 
-    fun seekBy(deltaMs: Long) {
-        controller?.let {
-            val target = (it.currentPosition + deltaMs).coerceAtLeast(0L)
-            it.seekTo(target)
-            publishState()
-        }
-    }
-
-    fun seekTo(positionMs: Long) {
-        controller?.let {
-            it.seekTo(positionMs.coerceAtLeast(0L))
-            publishState()
-        }
-    }
-
     fun setPlaybackSpeed(speed: Float) {
-        val clamped = speed.coerceIn(0.5f, 2.0f)
-        controller?.setPlaybackSpeed(clamped)
+        controller?.setPlaybackSpeed(speed.coerceIn(0.5f, 2.0f))
         publishState()
     }
 
     fun stopPlayback() {
         cancelSleepTimer()
         controller?.let {
-            saveCurrentPositionNow(it)
+            saveCurrentPositionAsync(it)
             it.stop()
             it.clearMediaItems()
         }
@@ -191,7 +189,6 @@ class AudioPlayerController(private val context: Context) {
                     publishState()
                     break
                 }
-                // Hạ âm lượng êm dần trong 5 giây cuối
                 if (remaining in 1L..5000L) {
                     controller?.volume = (remaining / 5000f).coerceIn(0.05f, 1.0f)
                 }
@@ -234,7 +231,7 @@ class AudioPlayerController(private val context: Context) {
                     publishState()
                     saveTick++
                     if (saveTick % 10 == 0) {
-                        controller?.let { saveCurrentPositionNow(it) }
+                        controller?.let { saveCurrentPositionAsync(it) }
                     }
                     delay(500L)
                 }
@@ -245,12 +242,14 @@ class AudioPlayerController(private val context: Context) {
         }
     }
 
-    private fun saveCurrentPositionNow(mc: MediaController) {
+    private fun saveCurrentPositionAsync(mc: MediaController) {
         val id = mc.currentMediaItem?.mediaId ?: return
         val pos = mc.currentPosition.coerceAtLeast(0L)
         val dur = mc.duration.coerceAtLeast(0L)
         if (id.isNotBlank() && pos > 2000L) {
-            VouyApplication.instance.database.savePlaybackPosition(id, pos, dur)
+            scope.launch(Dispatchers.IO) {
+                VouyApplication.instance.database.savePlaybackPosition(id, pos, dur)
+            }
         }
     }
 
