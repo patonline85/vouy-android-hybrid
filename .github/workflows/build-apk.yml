@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Tên phiên bản (để trống sẽ tự đặt 2.3.<run_number>)"
+        description: "Tên phiên bản (để trống sẽ tự đặt 2.4.<run_number>)"
         required: false
         default: ""
       publish_release:
@@ -52,7 +52,7 @@ jobs:
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             VER_NAME="${GITHUB_REF_NAME#v}"
           else
-            VER_NAME="2.3.${{ github.run_number }}"
+            VER_NAME="2.4.${{ github.run_number }}"
           fi
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
@@ -107,61 +107,84 @@ jobs:
             echo "KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
           fi
 
-      - name: Run Unit Tests
+      - name: Run Unit Tests (Direct + Play Flavors)
         shell: bash
         run: |
-          gradle testDebugUnitTest --no-daemon --stacktrace
+          gradle testDirectDebugUnitTest testPlayDebugUnitTest --no-daemon --stacktrace
 
-      - name: Build Signed Release APK
+      - name: Build Signed Direct APK & Google Play AAB
         shell: bash
         run: |
-          gradle assembleRelease \
+          gradle assembleDirectRelease bundlePlayRelease \
             -PAPP_VERSION_NAME="${{ steps.version.outputs.name }}" \
             -PAPP_VERSION_CODE="${{ steps.version.outputs.code }}" \
             --no-daemon --stacktrace
 
-      - name: Prepare Release APK Output
-        id: apk
+      - name: Verify Google Play Policy Compliance on Play AAB
+        shell: bash
+        run: |
+          PLAY_MANIFEST=$(find app/build/intermediates/merged_manifests/playRelease -name "AndroidManifest.xml" | head -n 1)
+          echo "Checking Play merged manifest: $PLAY_MANIFEST"
+          for FORBIDDEN in REQUEST_INSTALL_PACKAGES READ_MEDIA_AUDIO SCHEDULE_EXACT_ALARM; do
+            if grep -q "$FORBIDDEN" "$PLAY_MANIFEST"; then
+              echo "ERROR: Forbidden Google Play permission found in playRelease: $FORBIDDEN" >&2
+              exit 1
+            fi
+          done
+          echo "Play Manifest OK: Zero restricted permissions (REQUEST_INSTALL_PACKAGES, READ_MEDIA_AUDIO, SCHEDULE_EXACT_ALARM)."
+          AAB_SRC=$(find app/build/outputs/bundle/playRelease -name "*.aab" | head -n 1)
+          SO_COUNT=$(unzip -l "$AAB_SRC" | grep -c '\.so$' || true)
+          echo "Native .so libraries inside Play AAB: $SO_COUNT (0 = automatically 16 KB page-size compliant)"
+
+      - name: Prepare Release APK & Play AAB Outputs
+        id: pkg
         shell: bash
         run: |
           mkdir -p dist
-          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [[ -z "$APK_SRC" ]]; then
-            echo "Release APK not found!" >&2
+          APK_SRC=$(find app/build/outputs/apk/direct/release -name "*.apk" | head -n 1)
+          AAB_SRC=$(find app/build/outputs/bundle/playRelease -name "*.aab" | head -n 1)
+          if [[ -z "$APK_SRC" || -z "$AAB_SRC" ]]; then
+            echo "Release APK or Play AAB not found! APK=$APK_SRC AAB=$AAB_SRC" >&2
             exit 1
           fi
           APK_NAME="VoUy-Android-v${{ steps.version.outputs.name }}.apk"
+          AAB_NAME="VoUy-Android-Play-v${{ steps.version.outputs.name }}.aab"
           cp "$APK_SRC" "dist/${APK_NAME}"
-          ls -lh "dist/${APK_NAME}"
-          echo "file=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
-          echo "name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          cp "$AAB_SRC" "dist/${AAB_NAME}"
+          ls -lh "dist/${APK_NAME}" "dist/${AAB_NAME}"
+          echo "apk_file=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "aab_file=dist/${AAB_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK Artifact
+      - name: Upload APK & Play AAB Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VoUy-Android-APK-v${{ steps.version.outputs.name }}
-          path: ${{ steps.apk.outputs.file }}
+          name: VoUy-Android-v${{ steps.version.outputs.name }}-APK-and-Play-AAB
+          path: |
+            ${{ steps.pkg.outputs.apk_file }}
+            ${{ steps.pkg.outputs.aab_file }}
           retention-days: 30
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish APK & Play AAB to GitHub Releases
         if: github.ref_type == 'tag' || github.ref_name == 'main' || github.ref_name == 'master' || github.event.inputs.publish_release == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${{ steps.version.outputs.name }}"
-          TITLE="Vô Úy Android ${TAG}"
-          NOTES="Bản nâng cấp **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
+          TITLE="Vô Úy Android ${TAG} (APK + Google Play AAB)"
+          NOTES="Bản phát hành chuẩn Google Play **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
 
-          ### Tính năng mới & Sửa lỗi trong v2.3
-          - **Tự động cập nhật ứng dụng từ Cloudflare (\`https://dl.vouy.io.vn/\`)**: Tự quét danh sách file APK mới nhất trên \`dl.vouy.io.vn\` (hỗ trợ kiểm tra ngầm + thông báo khi có bản mới + nút **Kiểm tra cập nhật** ngay trong Cài Đặt Vô Úy + tải trực tiếp có thanh tiến trình % và mở cài đặt 1 chạm).
-          - **Sửa & nâng cấp định vị Thời tiết đa nguồn (GPS + Mạng di động/Wi-Fi + IP Internet)**: Bổ sung quyền \`ACCESS_FINE_LOCATION\`, chạy song song \`FUSED\` / \`GPS\` / \`NETWORK\` và tự động dự phòng định vị mạng IP khi ở trong nhà kín hoặc tắt GPS, giải mã tên tỉnh/quận tiếng Việt ngay trên Native và tự cập nhật trực tiếp lên Trang Chủ.
-          - Giữ nguyên toàn bộ cải tiến v2.2 (Sửa menu 3 nút điều hướng trong màn hình, đăng nhập Google Firebase 2 tầng cho Quản Lý API & Niệm Kinh, Full Player Media3, chọn thư mục lưu Pháp Thoại)."
+          ### Đóng gói song song 2 phiên bản
+          - **\`VoUy-Android-Play-v${{ steps.version.outputs.name }}.aab\` (Dành cho Google Play Console)**:
+            - Tuân thủ 100% chính sách Google Play Android 15 (targetSdk 35): gỡ sạch các quyền hạn chế (\`REQUEST_INSTALL_PACKAGES\`, \`READ_MEDIA_AUDIO\`, \`SCHEDULE_EXACT_ALARM\`).
+            - Tích hợp **Google Play In-App Updates API** chính chủ + liên kết Chính sách Quyền riêng tư & Xóa dữ liệu ngay trong Cài Đặt.
+          - **\`VoUy-Android-v${{ steps.version.outputs.name }}.apk\` (Dành cho cài trực tiếp & \`https://dl.vouy.io.vn/\`)**:
+            - Giữ trọn bộ tự động quét & cập nhật từ \`dl.vouy.io.vn\`, định vị Thời tiết đa nguồn GPS/Mạng/IP, đăng nhập Google 2 tầng và toàn bộ tính năng v2.3."
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${{ steps.apk.outputs.file }}" --clobber
+            gh release upload "$TAG" "${{ steps.pkg.outputs.apk_file }}" "${{ steps.pkg.outputs.aab_file }}" --clobber
           else
-            gh release create "$TAG" "${{ steps.apk.outputs.file }}" \
+            gh release create "$TAG" "${{ steps.pkg.outputs.apk_file }}" "${{ steps.pkg.outputs.aab_file }}" \
               --title "$TITLE" \
               --notes "$NOTES"
           fi

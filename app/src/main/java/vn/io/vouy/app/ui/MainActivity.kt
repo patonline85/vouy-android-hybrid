@@ -65,6 +65,7 @@ import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import vn.io.vouy.app.BuildConfig
 import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
 import vn.io.vouy.app.auth.GoogleAuthHelper
@@ -85,6 +86,7 @@ import vn.io.vouy.app.notifications.LunarReminderScheduler
 import vn.io.vouy.app.notifications.VouyFirebaseMessagingService
 import vn.io.vouy.app.update.AppUpdateInfo
 import vn.io.vouy.app.update.AppUpdateManager
+import vn.io.vouy.app.update.StoreUpdateBridge
 import vn.io.vouy.app.webview.OfflineMirrorInterceptor
 import vn.io.vouy.app.webview.VouyAndroidBridge
 import vn.io.vouy.app.webview.VouyWebChromeClient
@@ -753,14 +755,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runCatching { sheet.show() }
     }
 
-    private fun requiredStoragePermission(): String = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.READ_MEDIA_AUDIO
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> Manifest.permission.READ_EXTERNAL_STORAGE
+    private fun requiredStoragePermission(): String? = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+            if (BuildConfig.IS_PLAY_STORE) null else Manifest.permission.READ_MEDIA_AUDIO
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+            if (BuildConfig.IS_PLAY_STORE) null else Manifest.permission.READ_EXTERNAL_STORAGE
         else -> Manifest.permission.WRITE_EXTERNAL_STORAGE
     }
 
-    private fun isStoragePermissionGranted(): Boolean =
-        ContextCompat.checkSelfPermission(this, requiredStoragePermission()) == PackageManager.PERMISSION_GRANTED
+    private fun isStoragePermissionGranted(): Boolean {
+        val perm = requiredStoragePermission() ?: return true
+        return ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+    }
 
     // Bug 4: Hộp thoại chọn vị trí lưu Pháp Thoại đã tải về (Music/VoUy, Bộ nhớ riêng, hoặc Thư mục tùy chọn SAF / Thẻ SD)
     private fun showStorageLocationDialog() {
@@ -852,14 +858,22 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             setPermText(dlgBinding.permRowNotification, "Thông báo (Radio nền, Tải file, Nhắc lịch)", notifGranted)
             setPermText(dlgBinding.permRowLocation, "Vị trí GPS & Mạng (Thời tiết địa phương)", locGranted)
             setPermText(dlgBinding.permRowMic, "Micro thu âm (Phòng Thu Studio)", micGranted)
-            val storageLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                "Bộ nhớ & Âm thanh (Đọc/Lưu tệp Pháp Thoại)"
-            } else {
-                "Bộ nhớ lưu trữ (Pháp Thoại & Studio)"
+            val storageLabel = when {
+                BuildConfig.IS_PLAY_STORE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+                    "Bộ nhớ an toàn Android 10+ (Scoped MediaStore / SAF)"
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                    "Bộ nhớ & Âm thanh (Đọc/Lưu tệp Pháp Thoại)"
+                else ->
+                    "Bộ nhớ lưu trữ (Pháp Thoại & Studio)"
             }
             setPermText(dlgBinding.permRowStorage, storageLabel, storageGranted)
             dlgBinding.permRowStorageFolder.text = "Vị trí lưu Pháp Thoại đã tải\n📂 ${repo.getStorageDisplayLabel()} — Chạm để đổi"
-            setPermText(dlgBinding.permRowAlarm, "Báo thức chính xác (Nhắc Lịch Âm & Niệm Kinh đúng giờ)", alarmGranted)
+            if (BuildConfig.IS_PLAY_STORE) {
+                dlgBinding.permRowAlarm.visibility = View.GONE
+            } else {
+                dlgBinding.permRowAlarm.visibility = View.VISIBLE
+                setPermText(dlgBinding.permRowAlarm, "Báo thức chính xác (Nhắc Lịch Âm & Niệm Kinh đúng giờ)", alarmGranted)
+            }
             setPermText(dlgBinding.permRowBattery, "Chạy nền không bị tắt (Miễn tối ưu pin)", batteryExempt)
         }
 
@@ -880,10 +894,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
         dlgBinding.permRowStorage.setOnClickListener {
-            if (isStoragePermissionGranted()) {
-                Toast.makeText(this, "Đã cấp quyền Bộ nhớ & Âm thanh", Toast.LENGTH_SHORT).show()
+            val reqPerm = requiredStoragePermission()
+            if (reqPerm == null || isStoragePermissionGranted()) {
+                Toast.makeText(this, "Quyền lưu trữ đã sẵn sàng", Toast.LENGTH_SHORT).show()
             } else {
-                storagePermissionLauncher.launch(requiredStoragePermission())
+                storagePermissionLauncher.launch(reqPerm)
             }
         }
         dlgBinding.permRowStorageFolder.setOnClickListener {
@@ -1133,17 +1148,21 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             sb.btnSettingsCheckUpdate,
             sb.btnSettingsChantTime,
             sb.btnSettingsStorageFolder,
-            sb.btnSettingsPermissions
+            sb.btnSettingsPermissions,
+            sb.btnSettingsPrivacy
         ).forEach { btn ->
             btn.setTextColor(inkColor)
             btn.backgroundTintList = ColorStateList.valueOf(pillBgColor)
         }
 
         val knownUpdate = latestAvailableUpdate
-        sb.btnSettingsCheckUpdate.text = if (knownUpdate != null && AppUpdateManager.compareVersions(knownUpdate.versionName, curVer) > 0) {
-            "✨ Có bản cập nhật mới: v${knownUpdate.versionName}\nChạm để tải và cài đặt từ dl.vouy.io.vn"
-        } else {
-            "🔄 Kiểm tra cập nhật ứng dụng\nHiện tại: v$curVer • Nguồn: dl.vouy.io.vn"
+        sb.btnSettingsCheckUpdate.text = when {
+            BuildConfig.IS_PLAY_STORE ->
+                "🔄 Kiểm tra cập nhật trên Google Play\nHiện tại: v$curVer • Cập nhật chính thức qua Google Play"
+            knownUpdate != null && AppUpdateManager.compareVersions(knownUpdate.versionName, curVer) > 0 ->
+                "✨ Có bản cập nhật mới: v${knownUpdate.versionName}\nChạm để tải và cài đặt từ dl.vouy.io.vn"
+            else ->
+                "🔄 Kiểm tra cập nhật ứng dụng\nHiện tại: v$curVer • Nguồn: dl.vouy.io.vn"
         }
         sb.btnSettingsChantTime.text = "⏰ Chọn giờ nhắc Niệm Kinh hằng ngày\nGiờ hiện tại: $timeLabel"
         sb.btnSettingsStorageFolder.text = "📂 Vị trí lưu Pháp Thoại đã tải\n${repo.getStorageDisplayLabel()}"
@@ -1196,16 +1215,24 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             dialog.dismiss()
             showPermissionsCenterDialog()
         }
+        sb.btnSettingsPrivacy.setOnClickListener {
+            dialog.dismiss()
+            webViewClient.openCustomTab(Uri.parse("https://vouy.io.vn/privacy.html"))
+        }
 
         dialog.show()
     }
 
-    // Kiểm tra cập nhật ứng dụng từ Cloudflare https://dl.vouy.io.vn/
+    // Kiểm tra cập nhật: bản Google Play dùng Play In-App Updates API, bản Direct dùng Cloudflare dl.vouy.io.vn
     private fun checkAppUpdate(forceManual: Boolean) {
         if (!offlineInterceptor.isNetworkAvailable()) {
             if (forceManual) {
                 Toast.makeText(this, "Không có kết nối mạng để kiểm tra cập nhật", Toast.LENGTH_SHORT).show()
             }
+            return
+        }
+        if (BuildConfig.IS_PLAY_STORE || !BuildConfig.ENABLE_SELF_UPDATE) {
+            StoreUpdateBridge.checkPlayStoreUpdate(this, forceManual)
             return
         }
         if (forceManual) {

@@ -15,3 +15,4 @@
 -keep class vn.io.vouy.app.location.** { *; }
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+-dontwarn com.google.android.play.core.**

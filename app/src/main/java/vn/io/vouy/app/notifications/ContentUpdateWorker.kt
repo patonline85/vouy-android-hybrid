@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import vn.io.vouy.app.BuildConfig
 import vn.io.vouy.app.VouyApplication
 import vn.io.vouy.app.update.AppUpdateManager
 import java.net.URLEncoder
@@ -42,7 +43,9 @@ class ContentUpdateWorker(
         if (prefs.getBoolean("push_blog", true)) {
             checkNewBlog(prefs)
         }
-        checkNewAppRelease()
+        if (BuildConfig.ENABLE_SELF_UPDATE) {
+            checkNewAppRelease()
+        }
 
         Result.success()
     }
