@@ -33,4 +33,43 @@
     <style name="VouyBottomNavTextInactive" parent="TextAppearance.Material3.LabelSmall">
         <item name="android:textSize">10sp</item>
     </style>
+
+    <!-- Explicit Light & Dark Themes giữ nguyên Activity Window Token cho Dialog / BottomSheet / PopupMenu -->
+    <style name="Theme.Vouy.Light" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/vouy_light_clay</item>
+        <item name="colorOnPrimary">@color/vouy_light_on_clay</item>
+        <item name="colorSecondary">@color/vouy_light_clay</item>
+        <item name="colorOnSecondary">@color/vouy_light_on_clay</item>
+        <item name="colorSurface">@color/vouy_light_surface</item>
+        <item name="colorSurfaceVariant">@color/vouy_light_surface_variant</item>
+        <item name="colorSurfaceContainerHigh">@color/vouy_light_surface</item>
+        <item name="colorOnSurface">@color/vouy_light_ink</item>
+        <item name="colorOnSurfaceVariant">@color/vouy_light_ink_muted</item>
+        <item name="android:colorBackground">@color/vouy_light_paper</item>
+    </style>
+
+    <style name="Theme.Vouy.Dark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/vouy_dark_clay</item>
+        <item name="colorOnPrimary">@color/vouy_dark_on_clay</item>
+        <item name="colorSecondary">@color/vouy_dark_clay</item>
+        <item name="colorOnSecondary">@color/vouy_dark_on_clay</item>
+        <item name="colorSurface">@color/vouy_dark_surface</item>
+        <item name="colorSurfaceVariant">@color/vouy_dark_surface_variant</item>
+        <item name="colorSurfaceContainerHigh">@color/vouy_dark_surface</item>
+        <item name="colorOnSurface">@color/vouy_dark_ink</item>
+        <item name="colorOnSurfaceVariant">@color/vouy_dark_ink_muted</item>
+        <item name="android:colorBackground">@color/vouy_dark_paper</item>
+    </style>
+
+    <style name="Theme.Vouy.BottomSheet.Light" parent="Theme.Material3.Light.BottomSheetDialog">
+        <item name="colorPrimary">@color/vouy_light_clay</item>
+        <item name="colorSurface">@color/vouy_light_surface</item>
+        <item name="colorOnSurface">@color/vouy_light_ink</item>
+    </style>
+
+    <style name="Theme.Vouy.BottomSheet.Dark" parent="Theme.Material3.Dark.BottomSheetDialog">
+        <item name="colorPrimary">@color/vouy_dark_clay</item>
+        <item name="colorSurface">@color/vouy_dark_surface</item>
+        <item name="colorOnSurface">@color/vouy_dark_ink</item>
+    </style>
 </resources>

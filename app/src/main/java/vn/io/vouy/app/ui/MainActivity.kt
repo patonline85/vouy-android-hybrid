@@ -10,7 +10,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
-import android.view.ContextThemeWrapper
+import androidx.appcompat.view.ContextThemeWrapper
 import android.location.Location
 import android.location.LocationManager
 import android.net.ConnectivityManager
@@ -514,7 +514,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 }
                 R.id.nav_practice -> {
                     showPracticeBottomSheet()
-                    true
+                    false
                 }
                 R.id.nav_library -> {
                     setLibraryVisible(true)
@@ -546,33 +546,84 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     // A6: Bottom Sheet Tu Học chuẩn Android mở chính xác Niệm Kinh, Lịch Âm & Kinh Văn k.vouy.io.vn
     private fun showPracticeBottomSheet() {
-        val dlgCtx = themedDialogContext()
-        val sheet = BottomSheetDialog(dlgCtx)
-        val sheetBinding = DialogPracticeSheetBinding.inflate(LayoutInflater.from(dlgCtx))
+        if (isFinishing || isDestroyed) return
+        val themeRes = if (isCurrentThemeDark) R.style.Theme_Vouy_BottomSheet_Dark else R.style.Theme_Vouy_BottomSheet_Light
+        val sheet = BottomSheetDialog(this, themeRes)
+        val sheetBinding = DialogPracticeSheetBinding.inflate(LayoutInflater.from(this))
+
+        val isDark = isCurrentThemeDark
+        val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
+        val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+
+        sheetBinding.practiceSheetRoot.setBackgroundColor(surfaceColor)
+        sheetBinding.practiceHandle.backgroundTintList = ColorStateList.valueOf(dividerColor)
+        sheetBinding.tvPracticeHeading.setTextColor(inkColor)
+        sheetBinding.tvPracticeSubtitle.setTextColor(mutedColor)
+
+        listOf(
+            Triple(sheetBinding.cardPracticeNiemKinh, sheetBinding.ivPracticeNiemKinh, Pair(sheetBinding.tvNiemKinhTitle, sheetBinding.tvNiemKinhSub)),
+            Triple(sheetBinding.cardPracticeLich, sheetBinding.ivPracticeLich, Pair(sheetBinding.tvLichTitle, sheetBinding.tvLichSub)),
+            Triple(sheetBinding.cardPracticeKinhVan, sheetBinding.ivPracticeKinhVan, Pair(sheetBinding.tvKinhVanTitle, sheetBinding.tvKinhVanSub))
+        ).forEach { (card, icon, texts) ->
+            card.setCardBackgroundColor(paperColor)
+            card.strokeColor = dividerColor
+            icon.imageTintList = ColorStateList.valueOf(clayColor)
+            icon.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            texts.first.setTextColor(inkColor)
+            texts.second.setTextColor(mutedColor)
+        }
+
         sheet.setContentView(sheetBinding.root)
 
         sheetBinding.cardPracticeNiemKinh.setOnClickListener {
             sheet.dismiss()
             setLibraryVisible(false)
+            binding.bottomNav.menu.findItem(R.id.nav_practice)?.isChecked = true
             callWebNavigation("eco", "https://niemkinh.vouy.io.vn/", "Tiện Ích Niệm Kinh")
         }
         sheetBinding.cardPracticeLich.setOnClickListener {
             sheet.dismiss()
             setLibraryVisible(false)
+            binding.bottomNav.menu.findItem(R.id.nav_practice)?.isChecked = true
             callWebNavigation("eco", "https://lich.vouy.io.vn/", "Lịch Âm Lễ Phật")
         }
         sheetBinding.cardPracticeKinhVan.setOnClickListener {
             sheet.dismiss()
             setLibraryVisible(false)
+            binding.bottomNav.menu.findItem(R.id.nav_practice)?.isChecked = true
             callWebNavigation("eco", "https://k.vouy.io.vn/", "Kinh Văn Phật Giáo")
         }
-        sheet.show()
+        runCatching { sheet.show() }
     }
 
     // A4: Trung Tâm Quyền Vô Úy (Thông báo, Vị trí, Micro, Bộ nhớ, Miễn tối ưu pin)
     private fun showPermissionsCenterDialog() {
+        if (isFinishing || isDestroyed) return
         val dlgCtx = themedDialogContext()
         val dlgBinding = DialogPermissionsBinding.inflate(LayoutInflater.from(dlgCtx))
+
+        val isDark = isCurrentThemeDark
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+
+        dlgBinding.tvPermHeading.setTextColor(inkColor)
+        dlgBinding.tvPermSubtitle.setTextColor(mutedColor)
+        listOf(
+            dlgBinding.permRowNotification,
+            dlgBinding.permRowLocation,
+            dlgBinding.permRowMic,
+            dlgBinding.permRowStorage,
+            dlgBinding.permRowBattery
+        ).forEach { row ->
+            row.setTextColor(inkColor)
+            row.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        }
 
         fun refreshStatuses() {
             val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -1143,15 +1194,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     /**
-     * Tạo Context mang đúng chế độ Sáng/Tối hiện tại của Vô Úy để MỌI Dialog, BottomSheet,
-     * PopupMenu hiển thị đồng bộ 100% dù hệ điều hành Android đang bật Dark Mode hay Light Mode.
+     * Bọc trực tiếp Activity `this` bằng ContextThemeWrapper với Theme.Vouy.Light / Theme.Vouy.Dark cố định:
+     *  - GIỮ NGUYÊN Activity Window Token (tuyệt đối không dùng createConfigurationContext -> không bao giờ bị BadTokenException!).
+     *  - Ép đúng bảng màu Sáng/Tối Vô Úy cho mọi Dialog & PopupMenu độc lập với Dark Mode hệ thống.
      */
     private fun themedDialogContext(): Context {
-        val config = Configuration(resources.configuration)
-        val nightBit = if (isCurrentThemeDark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBit
-        val localized = createConfigurationContext(config)
-        return ContextThemeWrapper(localized, R.style.Theme_Vouy)
+        val styleRes = if (isCurrentThemeDark) R.style.Theme_Vouy_Dark else R.style.Theme_Vouy_Light
+        return ContextThemeWrapper(this, styleRes)
     }
 
     // B5: Đổi màu TOÀN BỘ giao diện Native (Trang Thư Viện, Cards, Chips, MiniPlayer, BottomNav, StatusBar) không nháy, không reload WebView

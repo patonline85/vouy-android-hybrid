@@ -14,4 +14,21 @@
     <color name="vouy_danger">#B91C1C</color>
     <color name="vouy_on_clay">#FFFFFF</color>
     <color name="ic_launcher_background">#F9F7F2</color>
+
+    <!-- Bảng màu cố định không phụ thuộc OS Night Mode (dùng cho Dialog & BottomSheet) -->
+    <color name="vouy_light_paper">#F9F7F2</color>
+    <color name="vouy_light_surface">#FFFFFF</color>
+    <color name="vouy_light_surface_variant">#F2ECE1</color>
+    <color name="vouy_light_ink">#5D2E2E</color>
+    <color name="vouy_light_ink_muted">#8A6C64</color>
+    <color name="vouy_light_clay">#8C4A4A</color>
+    <color name="vouy_light_on_clay">#FFFFFF</color>
+
+    <color name="vouy_dark_paper">#1E1919</color>
+    <color name="vouy_dark_surface">#2A2424</color>
+    <color name="vouy_dark_surface_variant">#231D1D</color>
+    <color name="vouy_dark_ink">#E8DCC4</color>
+    <color name="vouy_dark_ink_muted">#B8A995</color>
+    <color name="vouy_dark_clay">#D49090</color>
+    <color name="vouy_dark_on_clay">#1E1919</color>
 </resources>
