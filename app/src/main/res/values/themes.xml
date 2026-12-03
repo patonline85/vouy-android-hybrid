@@ -3,8 +3,13 @@
     <style name="Theme.Vouy" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/vouy_clay</item>
         <item name="colorOnPrimary">@color/vouy_on_clay</item>
+        <item name="colorSecondary">@color/vouy_clay</item>
+        <item name="colorOnSecondary">@color/vouy_on_clay</item>
         <item name="colorSurface">@color/vouy_surface</item>
+        <item name="colorSurfaceVariant">@color/vouy_surface_variant</item>
+        <item name="colorSurfaceContainerHigh">@color/vouy_surface</item>
         <item name="colorOnSurface">@color/vouy_ink</item>
+        <item name="colorOnSurfaceVariant">@color/vouy_ink_muted</item>
         <item name="android:colorBackground">@color/vouy_paper</item>
         <item name="android:windowBackground">@color/vouy_paper</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

@@ -1,5 +1,7 @@
 package vn.io.vouy.app.ui
 
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -19,11 +21,18 @@ class DownloadedTrackAdapter(
 
     private var activeTrackId: String = ""
     private var isPlayingNow: Boolean = false
+    private var isDarkMode: Boolean = false
 
     fun updatePlaybackHighlight(trackId: String, isPlaying: Boolean) {
         if (activeTrackId == trackId && isPlayingNow == isPlaying) return
         activeTrackId = trackId
         isPlayingNow = isPlaying
+        notifyDataSetChanged()
+    }
+
+    fun setDarkTheme(isDark: Boolean) {
+        if (isDarkMode == isDark) return
+        isDarkMode = isDark
         notifyDataSetChanged()
     }
 
@@ -45,6 +54,22 @@ class DownloadedTrackAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(track: AudioTrack) {
+            val surfaceColor = Color.parseColor(if (isDarkMode) "#2A2424" else "#FFFFFF")
+            val strokeColor = Color.parseColor(if (isDarkMode) "#2EE8DCC4" else "#268C4A4A")
+            val inkColor = Color.parseColor(if (isDarkMode) "#E8DCC4" else "#5D2E2E")
+            val mutedColor = Color.parseColor(if (isDarkMode) "#B8A995" else "#8A6C64")
+            val clayColor = Color.parseColor(if (isDarkMode) "#D49090" else "#8C4A4A")
+            val pillBgColor = Color.parseColor(if (isDarkMode) "#29D49090" else "#1A8C4A4A")
+
+            binding.cardTrackRoot.setCardBackgroundColor(surfaceColor)
+            binding.cardTrackRoot.strokeColor = strokeColor
+            binding.tvTrackTitle.setTextColor(inkColor)
+            binding.tvTrackMeta.setTextColor(mutedColor)
+            binding.btnTrackPlay.imageTintList = ColorStateList.valueOf(clayColor)
+            binding.btnTrackPlay.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            binding.btnTrackMore.imageTintList = ColorStateList.valueOf(mutedColor)
+            binding.pbTrackDownload.progressTintList = ColorStateList.valueOf(clayColor)
+
             binding.tvTrackTitle.text = track.title
             val isCurrent = track.id == activeTrackId
             val isReady = track.status == DownloadStatus.COMPLETED

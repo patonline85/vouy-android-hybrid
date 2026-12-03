@@ -8,7 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
+import android.view.ContextThemeWrapper
 import android.location.Location
 import android.location.LocationManager
 import android.net.ConnectivityManager
@@ -102,6 +104,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var currentSearchQuery: String = ""
     private var isLibraryVisible: Boolean = false
     private var isStudioFullscreen: Boolean = false
+    private var isCurrentThemeDark: Boolean = false
     private var isBridgeReady: Boolean = false
     private var isFirstPaintReady: Boolean = false
     private var splashStartMs: Long = 0L
@@ -225,6 +228,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         observeAppFlows()
         registerNetworkMonitor()
         VouyFirebaseMessagingService.syncTopicSubscriptions(this)
+
+        // Đồng bộ màu Native ngay theo chế độ Sáng/Tối đã lưu (không lệ thuộc Dark Mode hệ điều hành)
+        val savedTheme = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE).getString("theme_mode", "system")
+        val osDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val initialDark = when (savedTheme) {
+            "dark" -> true
+            "light" -> false
+            else -> osDark
+        }
+        applyLiveNativeTheme(initialDark)
 
         handleIncomingIntent(intent, isInitialLaunch = true)
 
@@ -533,8 +546,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     // A6: Bottom Sheet Tu Học chuẩn Android mở chính xác Niệm Kinh, Lịch Âm & Kinh Văn k.vouy.io.vn
     private fun showPracticeBottomSheet() {
-        val sheet = BottomSheetDialog(this)
-        val sheetBinding = DialogPracticeSheetBinding.inflate(LayoutInflater.from(this))
+        val dlgCtx = themedDialogContext()
+        val sheet = BottomSheetDialog(dlgCtx)
+        val sheetBinding = DialogPracticeSheetBinding.inflate(LayoutInflater.from(dlgCtx))
         sheet.setContentView(sheetBinding.root)
 
         sheetBinding.cardPracticeNiemKinh.setOnClickListener {
@@ -557,7 +571,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     // A4: Trung Tâm Quyền Vô Úy (Thông báo, Vị trí, Micro, Bộ nhớ, Miễn tối ưu pin)
     private fun showPermissionsCenterDialog() {
-        val dlgBinding = DialogPermissionsBinding.inflate(LayoutInflater.from(this))
+        val dlgCtx = themedDialogContext()
+        val dlgBinding = DialogPermissionsBinding.inflate(LayoutInflater.from(dlgCtx))
 
         fun refreshStatuses() {
             val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -615,7 +630,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
         }
 
-        val dialog = MaterialAlertDialogBuilder(this)
+        val dialog = MaterialAlertDialogBuilder(dlgCtx)
             .setView(dlgBinding.root)
             .setPositiveButton("Hoàn tất", null)
             .setNeutralButton("Cài đặt ứng dụng") { _, _ ->
@@ -741,7 +756,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun showTrackOptionsMenu(anchor: View, track: AudioTrack) {
-        val popup = PopupMenu(this, anchor)
+        val popup = PopupMenu(themedDialogContext(), anchor)
         if (track.status == DownloadStatus.FAILED) popup.menu.add(0, 1, 0, "Thử tải lại")
         if (track.status == DownloadStatus.COMPLETED) {
             popup.menu.add(0, 2, 1, "Lưu bản sao vào Music/VoUy")
@@ -762,7 +777,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 }
                 3 -> shareLocalAudioFile(track)
                 4 -> {
-                    MaterialAlertDialogBuilder(this)
+                    MaterialAlertDialogBuilder(themedDialogContext())
                         .setTitle("Xóa Pháp Thoại đã tải?")
                         .setMessage("Xóa \"${track.title}\" khỏi bộ nhớ ngoại tuyến của ứng dụng?")
                         .setPositiveButton("Xóa") { _, _ ->
@@ -821,7 +836,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             repo.isWifiOnlyEnabled()
         )
 
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(themedDialogContext())
             .setTitle("Cài Đặt Vô Úy")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
             .setPositiveButton("Lưu") { _, _ ->
@@ -836,8 +851,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 VouyFirebaseMessagingService.syncTopicSubscriptions(this)
                 Toast.makeText(this, "Đã lưu cài đặt Vô Úy", Toast.LENGTH_SHORT).show()
             }
-            .setNeutralButton("Cấp quyền") { _, _ -> showPermissionsCenterDialog() }
-            .setNegativeButton("Giờ niệm kinh") { _, _ -> showChantTimePicker() }
+            .setNeutralButton("Quyền") { _, _ -> showPermissionsCenterDialog() }
+            .setNegativeButton("Giờ nhắc") { _, _ -> showChantTimePicker() }
             .show()
     }
 
@@ -887,7 +902,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private fun showSpeedDialog() {
         val speeds = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
         val labels = arrayOf("0.75x (Chậm)", "1x (Chuẩn)", "1.25x", "1.5x (Nhanh)", "1.75x", "2x")
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(themedDialogContext())
             .setTitle("Tốc Độ Phát Pháp Thoại")
             .setItems(labels) { _, which -> audioController.setPlaybackSpeed(speeds[which]) }
             .show()
@@ -896,7 +911,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private fun showSleepTimerDialog() {
         val mins = intArrayOf(0, 15, 30, 45, 60)
         val labels = arrayOf("Tắt hẹn giờ", "15 phút", "30 phút", "45 phút", "60 phút")
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(themedDialogContext())
             .setTitle("Hẹn Giờ Tắt Pháp Thoại")
             .setItems(labels) { _, which ->
                 audioController.setSleepTimerMinutes(mins[which])
@@ -1127,21 +1142,50 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         networkCallbackRegistered = false
     }
 
-    // B5: Đổi màu hệ thống Native trực tiếp KHÔNG tạo lại Activity -> 0 nháy màn hình, 0 tải lại WebView!
+    /**
+     * Tạo Context mang đúng chế độ Sáng/Tối hiện tại của Vô Úy để MỌI Dialog, BottomSheet,
+     * PopupMenu hiển thị đồng bộ 100% dù hệ điều hành Android đang bật Dark Mode hay Light Mode.
+     */
+    private fun themedDialogContext(): Context {
+        val config = Configuration(resources.configuration)
+        val nightBit = if (isCurrentThemeDark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightBit
+        val localized = createConfigurationContext(config)
+        return ContextThemeWrapper(localized, R.style.Theme_Vouy)
+    }
+
+    // B5: Đổi màu TOÀN BỘ giao diện Native (Trang Thư Viện, Cards, Chips, MiniPlayer, BottomNav, StatusBar) không nháy, không reload WebView
     private fun applyLiveNativeTheme(isDark: Boolean) {
+        isCurrentThemeDark = isDark
+
         val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
         val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
         val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
         val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
         val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
+        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
 
+        // 1. Khung chính, WebView, BottomNav & MiniPlayer
         binding.rootContainer.setBackgroundColor(paperColor)
         binding.mainWebView.setBackgroundColor(paperColor)
+        binding.bottomNavDivider.setBackgroundColor(dividerColor)
         binding.bottomNav.setBackgroundColor(surfaceColor)
+
         binding.miniPlayerCard.setCardBackgroundColor(surfaceColor)
+        binding.miniPlayerCard.strokeColor = dividerColor
         binding.miniPlayerTitle.setTextColor(inkColor)
         binding.miniPlayerSub.setTextColor(mutedColor)
-        binding.libraryPanel.root.setBackgroundColor(paperColor)
+        binding.miniPlayerProgress.progressTintList = ColorStateList.valueOf(clayColor)
+        binding.btnMiniDownload.imageTintList = ColorStateList.valueOf(clayColor)
+        binding.btnMiniSpeed.setTextColor(clayColor)
+        binding.btnMiniSpeed.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        binding.btnMiniTimer.imageTintList = ColorStateList.valueOf(mutedColor)
+        binding.btnMiniPlayPause.imageTintList = ColorStateList.valueOf(clayColor)
+        binding.btnMiniPlayPause.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        binding.btnMiniNext.imageTintList = ColorStateList.valueOf(inkColor)
+        binding.btnMiniClose.imageTintList = ColorStateList.valueOf(mutedColor)
 
         val navColors = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
@@ -1150,6 +1194,59 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.bottomNav.itemIconTintList = navColors
         binding.bottomNav.itemTextColor = navColors
 
+        // 2. Toàn bộ màn hình Thư Viện Pháp Thoại Đã Tải Về
+        val lib = binding.libraryPanel
+        lib.root.setBackgroundColor(paperColor)
+        lib.libraryHeader.setBackgroundColor(surfaceColor)
+        lib.libraryDivider.setBackgroundColor(dividerColor)
+        lib.tvLibraryHeading.setTextColor(inkColor)
+        lib.tvLibraryStats.setTextColor(mutedColor)
+        lib.btnPlayAllOffline.backgroundTintList = ColorStateList.valueOf(clayColor)
+        lib.btnPlayAllOffline.setTextColor(onClayColor)
+        lib.btnOpenSettings.imageTintList = ColorStateList.valueOf(clayColor)
+        lib.btnOpenSettings.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+
+        lib.cardToolsShortcut.setCardBackgroundColor(surfaceColor)
+        lib.cardToolsShortcut.strokeColor = dividerColor
+        lib.tvToolsTitle.setTextColor(inkColor)
+        lib.tvToolsSub.setTextColor(mutedColor)
+        lib.tvToolsOpenBadge.setTextColor(clayColor)
+        lib.tvToolsOpenBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+
+        lib.etSearchDownloads.setTextColor(inkColor)
+        lib.etSearchDownloads.setHintTextColor(mutedColor)
+        lib.etSearchDownloads.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+
+        lib.tvEmptyTitle.setTextColor(inkColor)
+        lib.tvEmptySub.setTextColor(mutedColor)
+        lib.btnGoToRadio.backgroundTintList = ColorStateList.valueOf(clayColor)
+        lib.btnGoToRadio.setTextColor(onClayColor)
+
+        // 3. Đồng bộ 5 Chip lọc chuyên mục theo tông Đất Đỏ / Giấy Dó (loại bỏ màu tím mặc định của Material)
+        val chipBgStates = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(clayColor, surfaceColor)
+        )
+        val chipTextStates = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(onClayColor, inkColor)
+        )
+        val chipStrokeStates = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(clayColor, dividerColor)
+        )
+        listOf(lib.chipAll, lib.chipDoiSong, lib.chipPhapThoai, lib.chipNhac, lib.chipDownloading).forEach { chip ->
+            chip.chipBackgroundColor = chipBgStates
+            chip.setTextColor(chipTextStates)
+            chip.checkedIconTint = ColorStateList.valueOf(onClayColor)
+            chip.chipStrokeColor = chipStrokeStates
+            chip.chipStrokeWidth = resources.displayMetrics.density * 1f
+        }
+
+        // 4. Cập nhật toàn bộ thẻ bài Pháp Thoại trong RecyclerView
+        downloadedAdapter.setDarkTheme(isDark)
+
+        // 5. Thanh trạng thái & thanh điều hướng hệ thống
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = !isDark
         insetsController.isAppearanceLightNavigationBars = !isDark
