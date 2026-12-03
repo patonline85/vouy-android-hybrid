@@ -41,6 +41,8 @@ class VouyAndroidBridge(
         fun onSyncLunarCalendarData(rawMarkdown: String)
         fun onRequestCurrentLocation()
         fun onFileSavedToast(fileName: String)
+        fun onRequestGoogleSignIn(target: String)
+        fun onRequestGoogleSignOut()
     }
 
     private fun isTrustedOrigin(): Boolean {
@@ -220,5 +222,18 @@ class VouyAndroidBridge(
     fun cancelSaveFile(sessionId: String) {
         if (sessionId.isBlank()) return
         blobExporter.cancel(sessionId)
+    }
+
+    @JavascriptInterface
+    fun signInWithGoogle(target: String) {
+        if (!isTrustedOrigin()) return
+        val safeTarget = target.trim().lowercase().ifEmpty { "vouy" }
+        callbacks.onRequestGoogleSignIn(safeTarget)
+    }
+
+    @JavascriptInterface
+    fun signOutGoogle() {
+        if (!isTrustedOrigin()) return
+        callbacks.onRequestGoogleSignOut()
     }
 }

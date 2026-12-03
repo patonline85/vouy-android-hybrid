@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Tên phiên bản (để trống sẽ tự đặt 2.1.<run_number>)"
+        description: "Tên phiên bản (để trống sẽ tự đặt 2.2.<run_number>)"
         required: false
         default: ""
       publish_release:
@@ -52,7 +52,7 @@ jobs:
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             VER_NAME="${GITHUB_REF_NAME#v}"
           else
-            VER_NAME="2.1.${{ github.run_number }}"
+            VER_NAME="2.2.${{ github.run_number }}"
           fi
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
@@ -66,6 +66,7 @@ jobs:
           if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
             echo "Decoding google-services.json from GitHub Secrets..."
             echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+            python3 -c 'import json; d=json.load(open("app/google-services.json")); cs=d.get("client",[]); w=sorted({o["client_id"] for c in cs for o in (c.get("oauth_client",[]) + (c.get("services") or {}).get("appinvite_service",{}).get("other_platform_oauth_client",[])) if o.get("client_type")==3 and o.get("client_id")}); s=sorted({(o.get("android_info") or {}).get("certificate_hash","") for c in cs for o in c.get("oauth_client",[]) if o.get("client_type")==1 and (o.get("android_info") or {}).get("certificate_hash")}); print("Firebase Web Client IDs:", w or ["NONE"]); print("Firebase Android SHA-1 count:", len(s))'
           else
             echo "No GOOGLE_SERVICES_JSON secret configured — building cleanly without google-services plugin."
           fi
@@ -150,14 +151,12 @@ jobs:
         run: |
           TAG="v${{ steps.version.outputs.name }}"
           TITLE="Vô Úy Android ${TAG}"
-          NOTES="Bản nâng cấp lớn **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
+          NOTES="Bản nâng cấp **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
 
-          ### Các lỗi đã khắc phục triệt để trong v2.1
-          - **Sửa lỗi nhảy Chế độ Tối -> Sáng khi bấm Trang Chủ**: Chặn \`android-bridge.js\` chạy nhầm trong iframe con/\`about:blank\`, giữ nguyên trạng thái đọc của Blog & Kinh Văn khi chuyển về Trang Chủ.
-          - **Sửa lỗi Pháp Thoại đã tải trước đó không phát được**: Tự reset mốc nghe khi đã gần hết bài, sửa lỗi nút Play ở \`STATE_ENDED/IDLE\`, xác thực \`If-Range\` ETag & \`Content-Type\` âm thanh khi tải, tự dự phòng phát trực tuyến + hộp thoại Tải lại nếu file cũ hỏng.
-          - **Hợp nhất 1 Trình Phát Pháp Thoại duy nhất (Jetpack Media3)** liền mạch giữa Trang Chủ, Radio, Blog và Thư Viện + thêm **Trình phát toàn màn hình (Full Player)** khi chạm thanh Mini Player (tua SeekBar, -15s/+15s, bài trước/sau, tốc độ, hẹn giờ, tải về).
-          - **Cấp quyền Bộ nhớ & Chọn Vị Trí Lưu Pháp Thoại**: Xin quyền âm thanh/bộ nhớ chuẩn Android 8–15+ (\`READ_MEDIA_AUDIO\` / \`READ_EXTERNAL_STORAGE\` / \`WRITE_EXTERNAL_STORAGE\`) và cho phép chọn nơi lưu: **\`Music/VoUy\` (Công khai)**, **Bộ nhớ riêng ứng dụng**, hoặc **Thư mục tùy chọn (Bộ nhớ trong / Thẻ nhớ SD)** ngay trong tab Thư Viện & Trung Tâm Quyền.
-          - **Tối ưu cử chỉ vuốt trái -> phải mở Sidebar**: Chỉ kích hoạt khi đã đăng nhập Web để tránh chạm nhầm khi đọc bài."
+          ### Sửa triệt để đăng nhập Google Firebase (v2.2)
+          - **Sửa lỗi Quản Lý API (\`quanlyapi.html\`) đăng nhập xong quay lại app không nhận phiên**: Tích hợp đăng nhập Google 2 tầng — ưu tiên **Android Credential Manager Native** (bảng chọn tài khoản 1 chạm ngay trong app) và tự động dự phòng **Chrome Custom Tabs + Deep Link \`vouyapp://auth-callback\`** (\`AuthCallbackActivity\` tự đóng tab, xác thực \`nonce\` và bơm \`idToken\` thẳng vào WebView gọi \`signInWithCredential\`).
+          - **Sửa lỗi Niệm Kinh (\`niemkinh.vouy.io.vn\`) chọn tài khoản xong trắng màn hình & treo cứng**: Chặn luồng \`signInWithPopup\` bị cắt \`window.opener\` trong WebView, định tuyến qua cầu nối Google Auth 2 tầng của App Android và đồng bộ trực tiếp vào Firebase Auth của Niệm Kinh (không còn trắng màn hình hay treo).
+          - Giữ nguyên toàn bộ cải tiến v2.1 (Sáng/Tối không nhảy, phục hồi phát Pháp Thoại tải cũ, hợp nhất trình phát Media3 + Full Player, quyền Bộ nhớ & chọn thư mục lưu \`Music/VoUy\` / Thẻ SD)."
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${{ steps.apk.outputs.file }}" --clobber

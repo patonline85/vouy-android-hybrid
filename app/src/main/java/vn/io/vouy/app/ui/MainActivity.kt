@@ -66,6 +66,7 @@ import com.google.android.material.timepicker.TimeFormat
 import kotlinx.coroutines.launch
 import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
+import vn.io.vouy.app.auth.GoogleAuthHelper
 import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.PlaybackUiState
@@ -83,8 +84,10 @@ import vn.io.vouy.app.webview.VouyAndroidBridge
 import vn.io.vouy.app.webview.VouyWebChromeClient
 import vn.io.vouy.app.webview.VouyWebViewClient
 import java.io.File
+import java.net.URLDecoder
 import java.text.DecimalFormat
 import java.util.Locale
+import java.util.UUID
 
 class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
@@ -122,6 +125,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var swipeStartY: Float = 0f
     private var isTrackingLeftSwipe: Boolean = false
     private var isLoggedInWeb: Boolean = false
+    private var pendingAuthTarget: String? = null
+    private var pendingAuthNonce: String? = null
+    private var isGoogleAuthInFlight: Boolean = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -320,6 +326,19 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.mainWebView.onResume()
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
         permissionsDialogRefresh?.invoke()
+        // Nếu người dùng bấm Back đóng Chrome Custom Tabs giữa chừng -> tắt loadingOverlay bên Web ngay
+        val staleNonce = pendingAuthNonce
+        val staleTarget = pendingAuthTarget
+        if (staleNonce != null && staleTarget != null) {
+            mainHandler.postDelayed({
+                if (pendingAuthNonce == staleNonce) {
+                    pendingAuthNonce = null
+                    pendingAuthTarget = null
+                    isGoogleAuthInFlight = false
+                    deliverGoogleCredentialToWeb(staleTarget, "", "", "cancelled")
+                }
+            }, 450L)
+        }
     }
 
     override fun onPause() {
@@ -409,7 +428,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             cacheMode = WebSettings.LOAD_DEFAULT
             // B24: Chặn trộn nội dung HTTP không an toàn trên trang HTTPS
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = "$userAgentString VouyAndroidApp/2.1"
+            userAgentString = "$userAgentString VouyAndroidApp/2.2"
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -470,6 +489,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             onRenderProcessCrashed = {
                 Toast.makeText(this, "Đang khôi phục giao diện Vô Úy...", Toast.LENGTH_SHORT).show()
                 recreate()
+            },
+            onAuthUrlIntercepted = { target, _ ->
+                runOnUiThread { startHybridGoogleSignIn(target) }
+                true
             }
         )
         wv.webViewClient = webViewClient
@@ -1539,10 +1562,96 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             binding.bottomNav.selectedItemId = R.id.nav_library
             return
         }
-        val dataUri = intent.data?.toString() ?: return
+        val uri = intent.data
+        if (intent.action == ACTION_AUTH_CALLBACK || (uri != null && uri.scheme == "vouyapp" && uri.host == "auth-callback")) {
+            if (uri != null) handleAuthCallbackUri(uri)
+            return
+        }
+        val dataUri = uri?.toString() ?: return
         if (dataUri.startsWith("https://") && dataUri != HOME_URL && dataUri != "https://vouy.io.vn") {
             if (isInitialLaunch) pendingDeepLinkUrl = dataUri else navigateToWebUrl(dataUri)
         }
+    }
+
+    // Đăng nhập Google 2 tầng cho Quản Lý API (vouy) & Niệm Kinh (niemkinh):
+    //   Tầng 1: Android Credential Manager Native (1 chạm ngay trong app, không mở trình duyệt)
+    //   Tầng 2: Tự động dự phòng Chrome Custom Tabs (vouy.io.vn/auth.html?android_bridge=1) -> vouyapp://auth-callback
+    private fun startHybridGoogleSignIn(target: String) {
+        if (isFinishing || isDestroyed) return
+        if (isGoogleAuthInFlight) return
+        isGoogleAuthInFlight = true
+
+        val safeTarget = target.trim().lowercase().ifEmpty { "vouy" }
+        lifecycleScope.launch {
+            when (val outcome = GoogleAuthHelper.signInWithCredentialManager(this@MainActivity)) {
+                is GoogleAuthHelper.NativeSignInOutcome.Success -> {
+                    isGoogleAuthInFlight = false
+                    Toast.makeText(this@MainActivity, "Đang đồng bộ tài khoản Google...", Toast.LENGTH_SHORT).show()
+                    deliverGoogleCredentialToWeb(safeTarget, outcome.idToken, "", "")
+                }
+                is GoogleAuthHelper.NativeSignInOutcome.Cancelled -> {
+                    isGoogleAuthInFlight = false
+                    deliverGoogleCredentialToWeb(safeTarget, "", "", "cancelled")
+                }
+                is GoogleAuthHelper.NativeSignInOutcome.FallbackToCustomTabs -> {
+                    val nonce = UUID.randomUUID().toString()
+                    pendingAuthTarget = safeTarget
+                    pendingAuthNonce = nonce
+                    val authUri = Uri.parse("https://vouy.io.vn/auth.html").buildUpon()
+                        .appendQueryParameter("android_bridge", "1")
+                        .appendQueryParameter("target", safeTarget)
+                        .appendQueryParameter("nonce", nonce)
+                        .build()
+                    webViewClient.openCustomTab(authUri)
+                }
+            }
+        }
+    }
+
+    private fun handleAuthCallbackUri(uri: Uri) {
+        val rawParams = uri.encodedFragment?.takeIf { it.isNotBlank() } ?: uri.encodedQuery.orEmpty()
+        val map = mutableMapOf<String, String>()
+        rawParams.split('&').forEach { pair ->
+            if (pair.isBlank()) return@forEach
+            val idx = pair.indexOf('=')
+            if (idx > 0) {
+                val k = runCatching { URLDecoder.decode(pair.substring(0, idx), "UTF-8") }.getOrDefault("")
+                val v = runCatching { URLDecoder.decode(pair.substring(idx + 1), "UTF-8") }.getOrDefault("")
+                if (k.isNotBlank()) map[k] = v
+            }
+        }
+
+        val nonce = map["nonce"].orEmpty()
+        val expectedNonce = pendingAuthNonce
+        val target = (map["target"].orEmpty().ifBlank { pendingAuthTarget.orEmpty() }).ifBlank { "vouy" }
+        pendingAuthNonce = null
+        pendingAuthTarget = null
+        isGoogleAuthInFlight = false
+
+        // Xác thực nonce chống giả mạo Intent từ ứng dụng ngoài
+        if (expectedNonce.isNullOrBlank() || nonce != expectedNonce) {
+            return
+        }
+
+        val idToken = map["id_token"].orEmpty()
+        val accessToken = map["access_token"].orEmpty()
+        val error = map["error"].orEmpty()
+
+        if (idToken.isNotBlank() || accessToken.isNotBlank()) {
+            Toast.makeText(this, "Đang hoàn tất đăng nhập Google...", Toast.LENGTH_SHORT).show()
+        }
+        deliverGoogleCredentialToWeb(target, idToken, accessToken, error)
+    }
+
+    private fun deliverGoogleCredentialToWeb(target: String, idToken: String, accessToken: String, error: String) {
+        val qTarget = org.json.JSONObject.quote(target)
+        val qId = org.json.JSONObject.quote(idToken)
+        val qAccess = org.json.JSONObject.quote(accessToken)
+        val qErr = org.json.JSONObject.quote(error)
+        binding.mainWebView.evaluateJavascript(
+            "window.__VOUY_ON_NATIVE_GOOGLE_CREDENTIAL__ && window.__VOUY_ON_NATIVE_GOOGLE_CREDENTIAL__($qTarget, $qId, $qAccess, $qErr);",
+            null
+        )
     }
 
     private fun navigateToWebUrl(url: String) {
@@ -1820,6 +1929,20 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
     }
 
+    override fun onRequestGoogleSignIn(target: String) {
+        runOnUiThread {
+            startHybridGoogleSignIn(target)
+        }
+    }
+
+    override fun onRequestGoogleSignOut() {
+        runOnUiThread {
+            lifecycleScope.launch {
+                GoogleAuthHelper.clearCredentialState(this@MainActivity)
+            }
+        }
+    }
+
     private fun escapeJs(s: String): String =
         s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
 
@@ -1828,5 +1951,6 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         private const val FILTER_ALL = "__ALL__"
         private const val FILTER_DOWNLOADING = "__DOWNLOADING__"
         const val ACTION_OPEN_DOWNLOADS = "vn.io.vouy.app.ACTION_OPEN_DOWNLOADS"
+        const val ACTION_AUTH_CALLBACK = "vn.io.vouy.app.ACTION_AUTH_CALLBACK"
     }
 }

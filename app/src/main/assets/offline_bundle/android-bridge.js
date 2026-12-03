@@ -349,6 +349,24 @@
             return;
         }
 
+        // Bug Auth Android (v2.2): Chặn YEU_CAU_DANG_NHAP_FIREBASE từ quanlyapi.html & VOUY_ANDROID_GOOGLE_LOGIN từ niemkinh
+        if (data.type === 'YEU_CAU_DANG_NHAP_FIREBASE' && typeof native.signInWithGoogle === 'function') {
+            ev.stopImmediatePropagation();
+            try { native.signInWithGoogle('vouy'); } catch (_e) {}
+            return;
+        }
+
+        if (data.type === 'VOUY_ANDROID_GOOGLE_LOGIN' && typeof native.signInWithGoogle === 'function') {
+            const target = String(data.target || 'niemkinh');
+            try { native.signInWithGoogle(target); } catch (_e) {}
+            return;
+        }
+
+        if ((data.type === 'YEU_CAU_DANG_XUAT_FIREBASE' || data.type === 'VOUY_ANDROID_GOOGLE_LOGOUT') && typeof native.signOutGoogle === 'function') {
+            try { native.signOutGoogle(); } catch (_e) {}
+            if (data.type === 'VOUY_ANDROID_GOOGLE_LOGOUT') return;
+        }
+
         if (data.type === 'VOUY_SHARE_REQUEST' && data.url) {
             try { native.shareContent?.(String(data.title || 'Vô Úy Blog'), String(data.text || ''), String(data.url)); } catch (_e) {}
             return;
@@ -762,9 +780,87 @@
     };
 
     // =========================================================================
+    // 8B. NHẬN GOOGLE CREDENTIAL TỪ ANDROID NATIVE -> ĐĂNG NHẬP FIREBASE TRONG WEBVIEW (v2.2)
+    // =========================================================================
+    function patchFirebaseLoginHook() {
+        if (typeof native.signInWithGoogle !== 'function') return;
+        window.loginFirebaseTuIframe = function () {
+            try { native.signInWithGoogle('vouy'); } catch (_e) {}
+        };
+        const btnAuth = document.getElementById('btn-firebase-auth');
+        if (btnAuth && btnAuth.onclick && String(btnAuth.onclick).includes('/auth.html')) {
+            btnAuth.onclick = window.loginFirebaseTuIframe;
+        }
+    }
+
+    window.__VOUY_ON_NATIVE_GOOGLE_CREDENTIAL__ = async function (target, idToken, accessToken, errorMsg) {
+        const cleanTarget = String(target || 'vouy');
+        const cleanId = String(idToken || '');
+        const cleanAccess = String(accessToken || '');
+        const cleanErr = String(errorMsg || '');
+
+        if (cleanTarget === 'vouy') {
+            if (cleanErr) {
+                if (cleanErr !== 'cancelled') {
+                    console.error('[VouyAndroidBridge] Native Google Sign-In error:', cleanErr);
+                }
+                return;
+            }
+            if (!cleanId && !cleanAccess) return;
+            try {
+                if (typeof firebase !== 'undefined' && firebase.auth && firebase.auth.GoogleAuthProvider) {
+                    const cred = firebase.auth.GoogleAuthProvider.credential(cleanId || null, cleanAccess || null);
+                    await firebase.auth().signInWithCredential(cred);
+                }
+                // Đồng bộ ngay lập tức sang iframe quanlyapi.html (cùng origin vouy.io.vn) không cần reload
+                const contentFrame = document.getElementById('content-frame');
+                if (contentFrame && contentFrame.contentWindow) {
+                    try {
+                        const childWin = contentFrame.contentWindow;
+                        if (childWin.location.origin === window.location.origin && childWin.firebase && childWin.firebase.auth) {
+                            const childCred = childWin.firebase.auth.GoogleAuthProvider.credential(cleanId || null, cleanAccess || null);
+                            await childWin.firebase.auth().signInWithCredential(childCred);
+                        }
+                    } catch (_e) {}
+                }
+            } catch (err) {
+                console.error('[VouyAndroidBridge] Firebase signInWithCredential (vouy) failed:', err);
+                alert('Không thể hoàn tất đăng nhập Firebase: ' + (err && err.message ? err.message : 'Lỗi không xác định'));
+            }
+            return;
+        }
+
+        // Chuyển tiếp Google Credential vào iframe ứng dụng con (VD: https://niemkinh.vouy.io.vn)
+        const contentFrame = document.getElementById('content-frame');
+        if (contentFrame && contentFrame.contentWindow) {
+            const targetOrigin = cleanTarget === 'niemkinh' ? 'https://niemkinh.vouy.io.vn' : '*';
+            try {
+                contentFrame.contentWindow.postMessage({
+                    type: 'VOUY_ANDROID_GOOGLE_CREDENTIAL',
+                    target: cleanTarget,
+                    idToken: cleanId,
+                    accessToken: cleanAccess,
+                    error: cleanErr
+                }, targetOrigin);
+            } catch (_e) {
+                try {
+                    contentFrame.contentWindow.postMessage({
+                        type: 'VOUY_ANDROID_GOOGLE_CREDENTIAL',
+                        target: cleanTarget,
+                        idToken: cleanId,
+                        accessToken: cleanAccess,
+                        error: cleanErr
+                    }, '*');
+                } catch (_e2) {}
+            }
+        }
+    };
+
+    // =========================================================================
     // 9. KHỞI ĐỘNG AN TOÀN SAU KHI DOM & VOUY-THEME ĐÃ SẴN SÀNG
     // =========================================================================
     function onReady() {
+        patchFirebaseLoginHook();
         hookLotusPlayerToNative();
         enhanceLatestRadioList();
         injectGpsWeatherButton();

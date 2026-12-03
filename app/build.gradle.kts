@@ -19,6 +19,13 @@ android {
         versionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("APP_VERSION_NAME") as String?) ?: "1.0.0"
 
+        val webClientId = (System.getenv("GOOGLE_WEB_CLIENT_ID")
+            ?: project.findProperty("GOOGLE_WEB_CLIENT_ID") as String?)
+            ?.trim()
+            ?.replace("\"", "")
+            .orEmpty()
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$webClientId\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
@@ -108,6 +115,11 @@ dependencies {
 
     // Firebase Cloud Messaging (Dùng chung dự án gemini-key-manager)
     implementation("com.google.firebase:firebase-messaging-ktx:24.1.0")
+
+    // Google Sign-In Native (Android Credential Manager — 1 chạm cho Quản Lý API & Niệm Kinh)
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
     // Unit Tests
     testImplementation("junit:junit:4.13.2")

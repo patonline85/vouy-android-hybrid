@@ -25,7 +25,8 @@ class VouyWebViewClient(
     private val onFirstVisualCommit: () -> Unit,
     private val onPageFinishedCallback: (WebView, String) -> Unit,
     private val onCmsAudioDownloadRequested: (recordId: String, audioUrl: String) -> Unit,
-    private val onRenderProcessCrashed: () -> Unit
+    private val onRenderProcessCrashed: () -> Unit,
+    private val onAuthUrlIntercepted: (target: String, uri: Uri) -> Boolean = { _, _ -> false }
 ) : WebViewClient() {
 
     private var offlineFallbackServedForCurrentLoad = false
@@ -57,8 +58,19 @@ class VouyWebViewClient(
             return true
         }
 
-        // 3. Firebase Google Auth -> Chrome Custom Tabs
+        // 3. Firebase Google Auth -> định tuyến qua cơ chế Hybrid 2 tầng (Credential Manager Native + Custom Tabs Deep Link)
         if (host == "vouy.io.vn" && path.startsWith("/auth.html")) {
+            if (onAuthUrlIntercepted("vouy", uri)) return true
+            openCustomTab(uri)
+            return true
+        }
+        if (host == "maydem-3b669.firebaseapp.com" && path.startsWith("/__/auth/")) {
+            if (onAuthUrlIntercepted("niemkinh", uri)) return true
+            openCustomTab(uri)
+            return true
+        }
+        if (host == "gemini-key-manager.firebaseapp.com" && path.startsWith("/__/auth/")) {
+            if (onAuthUrlIntercepted("vouy", uri)) return true
             openCustomTab(uri)
             return true
         }

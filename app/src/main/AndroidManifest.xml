@@ -67,6 +67,22 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Nhận Deep Link vouyapp://auth-callback từ Chrome Custom Tabs và đóng tab mượt về MainActivity -->
+        <activity
+            android:name=".ui.AuthCallbackActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="auth-callback"
+                    android:scheme="vouyapp" />
+            </intent-filter>
+        </activity>
+
         <!-- Jetpack Media3 Foreground Service cho Radio Pháp Thoại (Online & Offline) -->
         <service
             android:name=".media.VouyAudioService"
