@@ -12,6 +12,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Chỉ dùng cho Android 8-9; Android 10+ dùng MediaStore & SAF chuẩn Google Play -->
     <uses-permission
@@ -95,7 +96,7 @@
             android:resource="@color/vouy_clay" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="vouy_updates_channel" />
+            android:value="vouy_updates_channel_v2" />
 
         <!-- Nhận hẹn giờ nhắc Lịch Âm LPĐSHV & Niệm Kinh hằng ngày -->
         <receiver

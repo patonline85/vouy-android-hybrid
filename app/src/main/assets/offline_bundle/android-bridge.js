@@ -29,7 +29,9 @@
         html.is-android-app #pwa-update-toast,
         html.is-android-app #pwa-offline-toast,
         html.is-android-app #ios-install-modal,
-        html.is-android-app #lotus-mini-player {
+        html.is-android-app #lotus-mini-player,
+        html.is-android-app #eco-topbar,
+        html.is-android-app #assistive-btn {
             display: none !important;
         }
         html.is-android-app #home-theme-btn {
@@ -607,6 +609,57 @@
         }
         return false;
     };
+
+    // Gọi mở Menu Sidebar của Vô Úy khi vuốt từ trái sang phải (chỉ mở khi đã đăng nhập)
+    window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__ = function () {
+        try {
+            if (document.body.classList.contains('is-guest')) return false;
+            const sidebar = document.getElementById('sidebar');
+            if (!sidebar) return false;
+            if (sidebar.classList.contains('-translate-x-full') && typeof openSidebar === 'function') {
+                openSidebar();
+                return true;
+            }
+        } catch (_e) {}
+        return false;
+    };
+
+    // Hỗ trợ vuốt trái -> phải để mở Sidebar & vuốt phải -> trái để đóng Sidebar mượt mà
+    (function initSwipeSidebarGestures() {
+        let sx = 0, sy = 0, tracking = false, closing = false;
+        document.addEventListener('touchstart', (e) => {
+            if (!e.touches || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            sx = t.clientX;
+            sy = t.clientY;
+            const sidebar = document.getElementById('sidebar');
+            const isOpen = sidebar && !sidebar.classList.contains('-translate-x-full');
+            if (isOpen) {
+                closing = true;
+                tracking = false;
+            } else if (sx <= 96 && !document.body.classList.contains('is-guest')) {
+                tracking = true;
+                closing = false;
+            } else {
+                tracking = false;
+                closing = false;
+            }
+        }, { passive: true });
+
+        document.addEventListener('touchend', (e) => {
+            if ((!tracking && !closing) || !e.changedTouches || e.changedTouches.length !== 1) return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - sx;
+            const dy = Math.abs(t.clientY - sy);
+            if (tracking && dx > 64 && dx > dy * 1.6) {
+                window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__();
+            } else if (closing && dx < -55 && Math.abs(dx) > dy * 1.5) {
+                if (typeof closeSidebar === 'function') closeSidebar();
+            }
+            tracking = false;
+            closing = false;
+        }, { passive: true });
+    })();
 
     // B2: Bóc tách chính xác trường `text` từ JSON `{ ts, text }` của lịch LPĐSHV
     function syncLpdshvCalendarToNative() {

@@ -13,7 +13,7 @@
     <color name="vouy_success">#15803D</color>
     <color name="vouy_danger">#B91C1C</color>
     <color name="vouy_on_clay">#FFFFFF</color>
-    <color name="ic_launcher_background">#F9F7F2</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
 
     <!-- Bảng màu cố định không phụ thuộc OS Night Mode (dùng cho Dialog & BottomSheet) -->
     <color name="vouy_light_paper">#F9F7F2</color>

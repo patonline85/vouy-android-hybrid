@@ -1,6 +1,7 @@
 package vn.io.vouy.app
 
 import android.app.Application
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -9,6 +10,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import vn.io.vouy.app.data.OfflineSnapshotStore
 import vn.io.vouy.app.data.VouyDatabaseHelper
 import vn.io.vouy.app.download.DownloadRepository
+import vn.io.vouy.app.notifications.ContentUpdateWorker
 import vn.io.vouy.app.notifications.LunarReminderScheduler
 
 class VouyApplication : Application() {
@@ -29,6 +31,7 @@ class VouyApplication : Application() {
         downloadRepository = DownloadRepository(this, database)
         snapshotStore = OfflineSnapshotStore(this)
         LunarReminderScheduler.scheduleAll(this)
+        ContentUpdateWorker.ensureScheduled(this)
     }
 
     private fun applySavedNightModeBeforeUi() {
@@ -68,14 +71,22 @@ class VouyApplication : Application() {
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Nhắc ngày Mùng 1, Rằm, ngày Lễ Phật LPĐSHV và giờ niệm kinh hàng ngày"
+            enableVibration(true)
+            enableLights(true)
+            setShowBadge(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
         val updatesChannel = NotificationChannel(
             CHANNEL_UPDATES,
             "Bài Viết & Pháp Thoại Mới",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Thông báo khi có bài Pháp Thoại hoặc bài Blog mới từ Vô Úy"
+            description = "Thông báo nổi khi có bài Pháp Thoại hoặc bài Blog mới từ Vô Úy"
+            enableVibration(true)
+            enableLights(true)
+            setShowBadge(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
 
         nm.createNotificationChannels(
@@ -86,8 +97,8 @@ class VouyApplication : Application() {
     companion object {
         const val CHANNEL_MEDIA = "vouy_media_channel"
         const val CHANNEL_DOWNLOADS = "vouy_downloads_channel"
-        const val CHANNEL_REMINDERS = "vouy_reminders_channel"
-        const val CHANNEL_UPDATES = "vouy_updates_channel"
+        const val CHANNEL_REMINDERS = "vouy_reminders_channel_v2"
+        const val CHANNEL_UPDATES = "vouy_updates_channel_v2"
 
         @Volatile
         lateinit var instance: VouyApplication

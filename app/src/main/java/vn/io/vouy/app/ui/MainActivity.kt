@@ -28,6 +28,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -113,6 +114,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var pendingNavCommand: Triple<String, String, String>? = null
     private var networkCallbackRegistered: Boolean = false
     private var permissionsDialogRefresh: (() -> Unit)? = null
+    private var swipeStartX: Float = 0f
+    private var swipeStartY: Float = 0f
+    private var isTrackingLeftSwipe: Boolean = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -273,6 +277,40 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         CookieManager.getInstance().flush()
         binding.mainWebView.onPause()
         super.onPause()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (!isLibraryVisible && !isStudioFullscreen) {
+            val density = resources.displayMetrics.density
+            val edgeMin = 14f * density
+            val edgeMax = 88f * density
+            val swipeMinDx = 64f * density
+
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    swipeStartX = ev.rawX
+                    swipeStartY = ev.rawY
+                    isTrackingLeftSwipe = swipeStartX in edgeMin..edgeMax
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (isTrackingLeftSwipe) {
+                        val dx = ev.rawX - swipeStartX
+                        val dy = kotlin.math.abs(ev.rawY - swipeStartY)
+                        if (dx > swipeMinDx && dx > dy * 1.7f) {
+                            binding.mainWebView.evaluateJavascript(
+                                "window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__ && window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__();",
+                                null
+                            )
+                        }
+                    }
+                    isTrackingLeftSwipe = false
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    isTrackingLeftSwipe = false
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onDestroy() {
@@ -619,6 +657,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             dlgBinding.permRowLocation,
             dlgBinding.permRowMic,
             dlgBinding.permRowStorage,
+            dlgBinding.permRowAlarm,
             dlgBinding.permRowBattery
         ).forEach { row ->
             row.setTextColor(inkColor)
@@ -632,6 +671,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val storageGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            val alarmGranted = LunarReminderScheduler.canUseExactAlarms(this)
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
             val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
 
@@ -644,6 +684,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 "Lưu trữ tệp (Pháp Thoại & Studio)"
             }
             setPermText(dlgBinding.permRowStorage, storageLabel, storageGranted)
+            setPermText(dlgBinding.permRowAlarm, "Báo thức chính xác (Nhắc Lịch Âm & Niệm Kinh đúng giờ)", alarmGranted)
             setPermText(dlgBinding.permRowBattery, "Chạy nền không bị tắt (Miễn tối ưu pin)", batteryExempt)
         }
 
@@ -668,6 +709,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             } else {
                 Toast.makeText(this, "Android 10+ tự động hỗ trợ lưu trữ an toàn không cần cấp quyền thủ công", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dlgBinding.permRowAlarm.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    Toast.makeText(this, "Mở Cài đặt ứng dụng để cấp quyền Báo thức & Nhắc nhở", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                Toast.makeText(this, "Thiết bị đã tự hỗ trợ Báo thức chính xác", Toast.LENGTH_SHORT).show()
             }
         }
         dlgBinding.permRowBattery.setOnClickListener {
@@ -797,12 +849,6 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             binding.bottomNav.selectedItemId = R.id.nav_radio
         }
 
-        lib.cardToolsShortcut.setOnClickListener {
-            setLibraryVisible(false)
-            binding.bottomNav.selectedItemId = R.id.nav_home
-            callWebNavigation("open_sidebar", "", "")
-        }
-
         lib.btnOpenSettings.setOnClickListener { showSettingsDialog() }
     }
 
@@ -890,7 +936,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         MaterialAlertDialogBuilder(themedDialogContext())
             .setTitle("Cài Đặt Vô Úy")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
-            .setPositiveButton("Lưu") { _, _ ->
+            .setPositiveButton("Lưu & Thử") { _, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    (checked[0] || checked[1] || checked[2] || checked[3]) &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
                 prefs.edit()
                     .putBoolean("remind_lunar", checked[0])
                     .putBoolean("remind_daily_chant", checked[1])
@@ -898,9 +950,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     .putBoolean("push_blog", checked[3])
                     .apply()
                 repo.setWifiOnlyEnabled(checked[4])
+                LunarReminderScheduler.clearTodayDeliveredFlags(this)
                 LunarReminderScheduler.scheduleAll(this)
                 VouyFirebaseMessagingService.syncTopicSubscriptions(this)
-                Toast.makeText(this, "Đã lưu cài đặt Vô Úy", Toast.LENGTH_SHORT).show()
+                vn.io.vouy.app.notifications.ContentUpdateWorker.ensureScheduled(this)
+                LunarReminderScheduler.sendTestNotification(this)
+                Toast.makeText(this, "Đã lưu cài đặt & gửi thông báo thử!", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("Quyền") { _, _ -> showPermissionsCenterDialog() }
             .setNegativeButton("Giờ nhắc") { _, _ -> showChantTimePicker() }
@@ -921,6 +976,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 .putInt("chant_minute", picker.minute)
                 .putBoolean("remind_daily_chant", true)
                 .apply()
+            LunarReminderScheduler.clearTodayDeliveredFlags(this)
             LunarReminderScheduler.scheduleAll(this)
             val label = String.format(Locale.US, "%02d:%02d", picker.hour, picker.minute)
             Toast.makeText(this, "Đã đặt lịch nhắc Niệm Kinh lúc $label", Toast.LENGTH_SHORT).show()
@@ -1255,13 +1311,6 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.btnOpenSettings.imageTintList = ColorStateList.valueOf(clayColor)
         lib.btnOpenSettings.backgroundTintList = ColorStateList.valueOf(pillBgColor)
 
-        lib.cardToolsShortcut.setCardBackgroundColor(surfaceColor)
-        lib.cardToolsShortcut.strokeColor = dividerColor
-        lib.tvToolsTitle.setTextColor(inkColor)
-        lib.tvToolsSub.setTextColor(mutedColor)
-        lib.tvToolsOpenBadge.setTextColor(clayColor)
-        lib.tvToolsOpenBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
-
         lib.etSearchDownloads.setTextColor(inkColor)
         lib.etSearchDownloads.setHintTextColor(mutedColor)
         lib.etSearchDownloads.backgroundTintList = ColorStateList.valueOf(pillBgColor)
@@ -1398,16 +1447,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     override fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String) {
-        runOnUiThread {
-            val lib = binding.libraryPanel
-            if (loggedIn) {
-                lib.tvToolsTitle.text = "Phòng Hoằng Pháp & Công Cụ (${if (role == "super_admin") "Admin" else "Thành viên"})"
-                lib.tvToolsSub.text = "Đã đăng nhập: $email — Chạm để mở thanh công cụ"
-            } else {
-                lib.tvToolsTitle.text = "Phòng Hoằng Pháp & Công Cụ Media"
-                lib.tvToolsSub.text = "Đăng nhập để mở Studio Audio/Video, PDF, Xóa Logo AI..."
-            }
-        }
+        // Đã chuyển lối vào Phòng Hoằng Pháp & Công Cụ sang thao tác vuốt từ trái qua phải để mở Sidebar
     }
 
     override fun onSyncLunarCalendarData(rawMarkdown: String) {

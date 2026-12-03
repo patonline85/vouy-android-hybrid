@@ -74,6 +74,17 @@
             android:textSize="13sp" />
 
         <TextView
+            android:id="@+id/permRowAlarm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_pill_soft"
+            android:padding="12dp"
+            android:text="Báo thức chính xác (Nhắc Lịch Âm &amp; Niệm Kinh đúng giờ)"
+            android:textColor="@color/vouy_light_ink"
+            android:textSize="13sp" />
+
+        <TextView
             android:id="@+id/permRowBattery"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

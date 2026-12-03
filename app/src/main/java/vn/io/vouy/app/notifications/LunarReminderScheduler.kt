@@ -26,14 +26,28 @@ data class LunarEventEntry(
 )
 
 /**
- * B2 + B3 + B26: Bộ đặt lịch nhắc Lịch Âm LPĐSHV (19:00 tối trước lễ & 06:00 sáng hôm lễ)
- * và nhắc thời khóa Niệm Kinh hằng ngày theo đúng giờ người dùng chọn (AlarmManager).
+ * Bộ đặt lịch nhắc Lịch Âm LPĐSHV (19:00 tối trước lễ & 06:00 sáng hôm lễ)
+ * và nhắc thời khóa Niệm Kinh hằng ngày chính xác tới từng giây (setExactAndAllowWhileIdle).
  */
 object LunarReminderScheduler {
 
     const val ACTION_EVE_LUNAR = "vn.io.vouy.app.ALARM_EVE_LUNAR"
     const val ACTION_MORNING_LUNAR = "vn.io.vouy.app.ALARM_MORNING_LUNAR"
     const val ACTION_DAILY_CHANT = "vn.io.vouy.app.ALARM_DAILY_CHANT"
+
+    fun canUseExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        return am.canScheduleExactAlarms()
+    }
+
+    fun clearTodayDeliveredFlags(context: Context) {
+        context.getSharedPreferences("vouy_settings", Context.MODE_PRIVATE).edit()
+            .remove("last_lunar_eve_tag")
+            .remove("last_lunar_morning_tag")
+            .remove("last_daily_chant_tag")
+            .apply()
+    }
 
     fun scheduleAll(context: Context) {
         val prefs = context.getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
@@ -66,16 +80,16 @@ object LunarReminderScheduler {
             set(Calendar.MINUTE, minute)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            if (timeInMillis <= System.currentTimeMillis() + 30_000L) {
+            if (timeInMillis <= System.currentTimeMillis() + 5_000L) {
                 add(Calendar.DAY_OF_YEAR, 1)
             }
         }
 
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+            if (canUseExactAlarms(context)) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
             } else {
-                am.set(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cal.timeInMillis, pi)
             }
         }
     }
@@ -95,9 +109,56 @@ object LunarReminderScheduler {
         )
     }
 
-    /**
-     * Phân tích bảng Markdown lịch LPĐSHV (hỗ trợ cả văn bản Markdown thuần lẫn JSON { ts, text }).
-     */
+    fun sendTestNotification(context: Context): Boolean {
+        return showHighPriorityNotification(
+            context = context,
+            channelId = VouyApplication.CHANNEL_REMINDERS,
+            notifId = 9099,
+            title = "Thông báo Vô Úy hoạt động tốt",
+            body = "Bạn sẽ nhận được nhắc Mùng 1/Rằm, giờ Niệm Kinh và bài Pháp Thoại/Blog mới ngay tại đây.",
+            url = "https://vouy.io.vn/"
+        )
+    }
+
+    fun showHighPriorityNotification(
+        context: Context,
+        channelId: String,
+        notifId: Int,
+        title: String,
+        body: String,
+        url: String
+    ): Boolean {
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_lotus_notif)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return false
+        return runCatching {
+            nm.notify(notifId, notif)
+            true
+        }.getOrDefault(false)
+    }
+
     fun parseLpdshvMarkdown(rawInput: String): Map<String, LunarEventEntry> {
         var raw = rawInput.trim()
         if (raw.startsWith("{")) {
@@ -162,8 +223,9 @@ class LunarAlarmReceiver : BroadcastReceiver() {
                     val tKey = String.format(Locale.US, "%02d/%02d", tomorrow.get(Calendar.DAY_OF_MONTH), tomorrow.get(Calendar.MONTH) + 1)
                     map[tKey]?.let { ev ->
                         val countStr = if (ev.maxCount > 0) " • Tối đa ${ev.maxCount} biến LPĐSHV" else ""
-                        showNotification(
+                        LunarReminderScheduler.showHighPriorityNotification(
                             context,
+                            VouyApplication.CHANNEL_REMINDERS,
                             9001,
                             "Ngày mai: ${ev.eventName}",
                             "Âm lịch ${ev.lunarKey}$countStr. Hoan hỉ sắp xếp thời gian niệm tụng.",
@@ -181,8 +243,9 @@ class LunarAlarmReceiver : BroadcastReceiver() {
                     val todayKey = String.format(Locale.US, "%02d/%02d", now.get(Calendar.DAY_OF_MONTH), now.get(Calendar.MONTH) + 1)
                     map[todayKey]?.let { ev ->
                         val countStr = if (ev.maxCount > 0) " (Tối đa ${ev.maxCount} biến LPĐSHV)" else ""
-                        showNotification(
+                        LunarReminderScheduler.showHighPriorityNotification(
                             context,
+                            VouyApplication.CHANNEL_REMINDERS,
                             9002,
                             "Hôm nay: ${ev.eventName}",
                             "Âm lịch ${ev.lunarKey}$countStr. Chúc bạn một ngày an lạc tinh tấn.",
@@ -194,8 +257,9 @@ class LunarAlarmReceiver : BroadcastReceiver() {
             }
             LunarReminderScheduler.ACTION_DAILY_CHANT -> {
                 if (prefs.getBoolean("remind_daily_chant", false) && prefs.getString("last_daily_chant_tag", "") != todayTag) {
-                    showNotification(
+                    LunarReminderScheduler.showHighPriorityNotification(
                         context,
+                        VouyApplication.CHANNEL_REMINDERS,
                         9003,
                         "Nhắc Thời Khóa Niệm Kinh",
                         "Đã đến giờ tĩnh tâm niệm kinh hằng ngày. Chạm để mở Tiện Ích Niệm Kinh Vô Úy.",
@@ -206,32 +270,7 @@ class LunarAlarmReceiver : BroadcastReceiver() {
             }
         }
 
-        // Đặt lại lịch cho ngày tiếp theo
         LunarReminderScheduler.scheduleAll(context)
-    }
-
-    private fun showNotification(context: Context, id: Int, title: String, body: String, url: String) {
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = Uri.parse(url)
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pi = PendingIntent.getActivity(
-            context,
-            id,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(context, VouyApplication.CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_lotus_notif)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .build()
-        val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        runCatching { nm.notify(id, notif) }
     }
 }
 
@@ -239,6 +278,7 @@ class BootReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
             LunarReminderScheduler.scheduleAll(context)
+            ContentUpdateWorker.ensureScheduled(context)
         }
     }
 }

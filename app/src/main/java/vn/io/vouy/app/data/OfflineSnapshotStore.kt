@@ -66,9 +66,12 @@ class OfflineSnapshotStore(private val context: Context) {
             if (raw.trim().startsWith("{")) {
                 return runCatching { JSONObject(raw).optString("text", raw) }.getOrDefault(raw)
             }
-            return raw
+            if (raw.length > 30) return raw
         }
-        return ""
+        // Fallback từ bản lịch 2026 đóng sẵn trong APK để Nhắc Lịch Âm hoạt động ngay từ ngày đầu
+        return openAsset("lpdshv_2026.txt")?.use {
+            it.bufferedReader(Charsets.UTF_8).readText()
+        }.orEmpty()
     }
 
     fun refreshHomeSnapshotsInBackground() {
