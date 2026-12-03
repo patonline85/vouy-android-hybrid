@@ -15,6 +15,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import vn.io.vouy.app.VouyApplication
+import vn.io.vouy.app.update.AppUpdateManager
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -41,8 +42,18 @@ class ContentUpdateWorker(
         if (prefs.getBoolean("push_blog", true)) {
             checkNewBlog(prefs)
         }
+        checkNewAppRelease()
 
         Result.success()
+    }
+
+    private suspend fun checkNewAppRelease() {
+        runCatching {
+            val latest = AppUpdateManager.checkForUpdate(applicationContext, forceManual = false)
+            if (latest != null) {
+                AppUpdateManager.notifyUpdateAvailableIfNew(applicationContext, latest)
+            }
+        }
     }
 
     private fun checkNewRadio(prefs: android.content.SharedPreferences) {

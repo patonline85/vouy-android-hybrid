@@ -261,50 +261,147 @@
     patchWindowBlobDownloads(window);
 
     // =========================================================================
-    // 4. ĐỊNH VỊ GPS CHO WIDGET THỜI TIẾT
+    // 4. ĐỊNH VỊ ĐA NGUỒN (GPS + MẠNG DI ĐỘNG/WI-FI + IP) CHO WIDGET THỜI TIẾT (v2.3)
     // =========================================================================
-    window.__VOUY_ON_NATIVE_LOCATION__ = async function (lat, lon) {
+    let gpsBtnResetTimer = null;
+
+    function resetGpsWeatherButton() {
+        clearTimeout(gpsBtnResetTimer);
+        const btn = document.getElementById('vouy-gps-loc-btn');
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-location-crosshairs"></i><span>Vị trí của tôi</span>';
+        }
+    }
+
+    async function fallbackUpdateWeatherDom(lat, lon, cityName) {
+        const locEl = document.getElementById('location-name');
+        if (locEl) {
+            locEl.innerHTML = '<i class="fa-solid fa-location-dot mr-1"></i><span></span>';
+            const sp = locEl.querySelector('span');
+            if (sp) sp.textContent = cityName;
+        }
         try {
-            let cityName = 'Vị trí hiện tại';
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto`;
+            const res = await fetch(url);
+            if (!res.ok) return;
+            const data = await res.json();
+            const codes = {
+                0: { desc: 'Trời quang', icon: 'fa-solid fa-sun' },
+                1: { desc: 'Ít mây', icon: 'fa-solid fa-cloud-sun' },
+                2: { desc: 'Nhiều mây', icon: 'fa-solid fa-cloud' },
+                3: { desc: 'Trời u ám', icon: 'fa-solid fa-cloud' },
+                45: { desc: 'Sương mù', icon: 'fa-solid fa-smog' },
+                48: { desc: 'Sương mù lạnh', icon: 'fa-solid fa-smog' },
+                51: { desc: 'Mưa phùn nhẹ', icon: 'fa-solid fa-cloud-rain' },
+                53: { desc: 'Mưa phùn', icon: 'fa-solid fa-cloud-rain' },
+                55: { desc: 'Mưa phùn dày', icon: 'fa-solid fa-cloud-showers-heavy' },
+                61: { desc: 'Mưa nhỏ', icon: 'fa-solid fa-cloud-rain' },
+                63: { desc: 'Mưa vừa', icon: 'fa-solid fa-cloud-rain' },
+                65: { desc: 'Mưa to', icon: 'fa-solid fa-cloud-showers-heavy' },
+                80: { desc: 'Mưa rào nhẹ', icon: 'fa-solid fa-cloud-sun-rain' },
+                81: { desc: 'Mưa rào', icon: 'fa-solid fa-cloud-showers-heavy' },
+                82: { desc: 'Mưa rào to', icon: 'fa-solid fa-cloud-showers-heavy' },
+                95: { desc: 'Dông sét', icon: 'fa-solid fa-cloud-bolt' },
+                96: { desc: 'Dông sét, mưa đá', icon: 'fa-solid fa-cloud-bolt' },
+                99: { desc: 'Bão sấm sét dữ dội', icon: 'fa-solid fa-cloud-bolt' }
+            };
+            const curTempEl = document.getElementById('current-temp');
+            const maxEl = document.getElementById('temp-max');
+            const minEl = document.getElementById('temp-min');
+            const rainEl = document.getElementById('rain-chance');
+            const descEl = document.getElementById('weather-desc');
+            const iconEl = document.getElementById('weather-icon');
+            const thunderEl = document.getElementById('thunder-warning');
+
+            if (curTempEl && data.current) curTempEl.textContent = `${Math.round(data.current.temperature_2m)}°`;
+            if (maxEl && data.daily?.temperature_2m_max) maxEl.textContent = `${Math.round(data.daily.temperature_2m_max[0])}°`;
+            if (minEl && data.daily?.temperature_2m_min) minEl.textContent = `${Math.round(data.daily.temperature_2m_min[0])}°`;
+            if (rainEl && data.daily?.precipitation_probability_max) rainEl.textContent = `${data.daily.precipitation_probability_max[0]}%`;
+
+            const curCode = data.current?.weather_code;
+            const info = codes[curCode] || { desc: 'Có mây', icon: 'fa-solid fa-cloud' };
+            if (descEl) descEl.textContent = info.desc;
+            if (iconEl) iconEl.className = `text-4xl sm:text-5xl text-clay ${info.icon}`;
+            if (thunderEl) {
+                const isThunder = [95, 96, 99].includes(curCode) || [95, 96, 99].includes(data.daily?.weather_code?.[0]);
+                thunderEl.textContent = isThunder ? 'Nguy cơ cao' : 'An toàn';
+            }
+        } catch (_e) {}
+    }
+
+    window.__VOUY_ON_NATIVE_LOCATION__ = async function (lat, lon, resolvedCityName, _sourceLabel) {
+        try {
+            resetGpsWeatherButton();
+            const numLat = Number(lat);
+            const numLon = Number(lon);
+            if (!Number.isFinite(numLat) || !Number.isFinite(numLon)) return;
+
+            let cityName = (resolvedCityName && String(resolvedCityName).trim()) ? String(resolvedCityName).trim() : '';
+            if (!cityName || cityName === 'Vị trí hiện tại') {
+                try {
+                    const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${numLat}&longitude=${numLon}&localityLanguage=vi`);
+                    if (res.ok) {
+                        const d = await res.json();
+                        cityName = d.city || d.locality || d.principalSubdivision || cityName;
+                    }
+                } catch (_e) {}
+            }
+            if (!cityName) cityName = 'Vị trí hiện tại';
+
             try {
-                const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&accept-language=vi`);
-                if (res.ok) {
-                    const data = await res.json();
-                    const addr = data.address || {};
-                    cityName = addr.city || addr.town || addr.county || addr.state || cityName;
-                }
+                localStorage.setItem('weather_lat', String(numLat));
+                localStorage.setItem('weather_lon', String(numLon));
+                localStorage.setItem('weather_name', cityName);
             } catch (_e) {}
 
             if (typeof window.__VOUY_SET_WEATHER_LOCATION__ === 'function') {
-                window.__VOUY_SET_WEATHER_LOCATION__(lat, lon, cityName);
+                window.__VOUY_SET_WEATHER_LOCATION__(numLat, numLon, cityName);
+            } else {
+                await fallbackUpdateWeatherDom(numLat, numLon, cityName);
             }
+
             const modal = document.getElementById('weather-search-modal');
             if (modal) {
                 modal.classList.add('hidden');
                 modal.classList.remove('flex');
             }
-        } catch (_e) {}
+        } catch (_e) {
+            resetGpsWeatherButton();
+        }
+    };
+
+    window.__VOUY_ON_NATIVE_LOCATION_ERROR__ = function () {
+        resetGpsWeatherButton();
     };
 
     function injectGpsWeatherButton() {
         const modal = document.getElementById('weather-search-modal');
-        if (!modal || document.getElementById('vouy-gps-loc-btn') || typeof native.requestCurrentLocation !== 'function') return;
-        const quickContainer = modal.querySelector('.quick-city-btn')?.parentElement;
-        if (!quickContainer) return;
+        if (!modal || typeof native.requestCurrentLocation !== 'function') return;
 
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'vouy-gps-loc-btn';
-        btn.className = 'text-[11px] px-2.5 py-1 rounded-full bg-clay text-white font-semibold shadow-sm active:scale-95 transition-all cursor-pointer flex items-center gap-1';
-        btn.innerHTML = '<i class="fa-solid fa-location-crosshairs"></i><span>Vị trí của tôi</span>';
-        btn.addEventListener('click', () => {
+        let btn = document.getElementById('vouy-gps-loc-btn');
+        if (!btn) {
+            const quickContainer = modal.querySelector('.quick-city-btn')?.parentElement;
+            if (!quickContainer) return;
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'vouy-gps-loc-btn';
+            btn.className = 'text-[11px] px-2.5 py-1 rounded-full bg-clay text-white font-semibold shadow-sm active:scale-95 transition-all cursor-pointer flex items-center gap-1';
+            btn.innerHTML = '<i class="fa-solid fa-location-crosshairs"></i><span>Vị trí của tôi</span>';
+            quickContainer.prepend(btn);
+        }
+
+        if (btn.dataset.androidLocationBound === '1') return;
+        btn.dataset.androidLocationBound = '1';
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            btn.disabled = true;
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i><span>Đang định vị...</span>';
-            try { native.requestCurrentLocation(); } catch (_e) {}
-            setTimeout(() => {
-                btn.innerHTML = '<i class="fa-solid fa-location-crosshairs"></i><span>Vị trí của tôi</span>';
-            }, 3500);
+            clearTimeout(gpsBtnResetTimer);
+            gpsBtnResetTimer = setTimeout(resetGpsWeatherButton, 12000);
+            try { native.requestCurrentLocation(); } catch (_e) { resetGpsWeatherButton(); }
         });
-        quickContainer.prepend(btn);
     }
 
     // =========================================================================

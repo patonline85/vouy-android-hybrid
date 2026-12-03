@@ -63,6 +63,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
@@ -74,11 +75,16 @@ import vn.io.vouy.app.databinding.ActivityMainBinding
 import vn.io.vouy.app.databinding.DialogFullPlayerBinding
 import vn.io.vouy.app.databinding.DialogPermissionsBinding
 import vn.io.vouy.app.databinding.DialogPracticeSheetBinding
+import vn.io.vouy.app.databinding.DialogSettingsBinding
+import vn.io.vouy.app.databinding.DialogUpdateProgressBinding
 import vn.io.vouy.app.download.ChunkedBlobExporter
 import vn.io.vouy.app.download.DownloadRepository
+import vn.io.vouy.app.location.NativeLocationHelper
 import vn.io.vouy.app.media.AudioPlayerController
 import vn.io.vouy.app.notifications.LunarReminderScheduler
 import vn.io.vouy.app.notifications.VouyFirebaseMessagingService
+import vn.io.vouy.app.update.AppUpdateInfo
+import vn.io.vouy.app.update.AppUpdateManager
 import vn.io.vouy.app.webview.OfflineMirrorInterceptor
 import vn.io.vouy.app.webview.VouyAndroidBridge
 import vn.io.vouy.app.webview.VouyWebChromeClient
@@ -128,6 +134,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var pendingAuthTarget: String? = null
     private var pendingAuthNonce: String? = null
     private var isGoogleAuthInFlight: Boolean = false
+    private var latestAvailableUpdate: AppUpdateInfo? = null
+    private var pendingInstallApkFile: File? = null
+    private var updateDownloadJob: Job? = null
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -155,17 +164,19 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private val locationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         pendingGeoCallback?.invoke(pendingGeoOrigin, granted, false)
         pendingGeoOrigin = null
         pendingGeoCallback = null
-        if (granted && pendingLocationToWeb) {
+        if (pendingLocationToWeb) {
             pendingLocationToWeb = false
+            if (!granted) {
+                Toast.makeText(this, "Chưa bật quyền GPS — đang định vị gần đúng qua mạng...", Toast.LENGTH_SHORT).show()
+            }
             fetchAndSendNativeLocation()
-        } else if (!granted && pendingLocationToWeb) {
-            pendingLocationToWeb = false
-            Toast.makeText(this, "Bạn chưa cấp quyền Vị trí cho thời tiết", Toast.LENGTH_SHORT).show()
         }
         permissionsDialogRefresh?.invoke()
     }
@@ -313,6 +324,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 }
             }, 1200L)
         }
+
+        // Tự động kiểm tra bản cập nhật mới từ Cloudflare dl.vouy.io.vn (giới hạn 4 giờ/lần khi tự động)
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed && offlineInterceptor.isNetworkAvailable()) {
+                checkAppUpdate(forceManual = false)
+            }
+        }, 3500L)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -338,6 +356,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     deliverGoogleCredentialToWeb(staleTarget, "", "", "cancelled")
                 }
             }, 450L)
+        }
+
+        // Sau khi người dùng bật quyền cài đặt từ nguồn này -> tự mở tiếp trình cài đặt APK cập nhật
+        val apkToInstall = pendingInstallApkFile
+        if (apkToInstall != null && apkToInstall.exists() &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
+        ) {
+            pendingInstallApkFile = null
+            launchApkInstaller(apkToInstall)
         }
     }
 
@@ -383,6 +410,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     override fun onDestroy() {
+        updateDownloadJob?.cancel()
         unregisterNetworkMonitor()
         mainHandler.removeCallbacksAndMessages(null)
         filePathCallback?.onReceiveValue(null)
@@ -441,7 +469,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             cacheMode = WebSettings.LOAD_DEFAULT
             // B24: Chặn trộn nội dung HTTP không an toàn trên trang HTTPS
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = "$userAgentString VouyAndroidApp/2.2"
+            userAgentString = "$userAgentString VouyAndroidApp/2.3"
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -527,12 +555,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 }
             },
             onGeolocationRequested = { origin, callback ->
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                if (NativeLocationHelper.hasAnyLocationPermission(this)) {
                     callback.invoke(origin, true, false)
                 } else {
                     pendingGeoOrigin = origin
                     pendingGeoCallback = callback
-                    locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    locationPermissionLauncher.launch(LOCATION_PERMISSIONS)
                 }
             },
             onPopupUrlRequested = { uri ->
@@ -814,7 +842,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         fun refreshStatuses() {
             val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            val locGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val locGranted = NativeLocationHelper.hasAnyLocationPermission(this)
             val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
             val storageGranted = isStoragePermissionGranted()
             val alarmGranted = LunarReminderScheduler.canUseExactAlarms(this)
@@ -822,7 +850,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
 
             setPermText(dlgBinding.permRowNotification, "Thông báo (Radio nền, Tải file, Nhắc lịch)", notifGranted)
-            setPermText(dlgBinding.permRowLocation, "Vị trí gần đúng (Thời tiết địa phương)", locGranted)
+            setPermText(dlgBinding.permRowLocation, "Vị trí GPS & Mạng (Thời tiết địa phương)", locGranted)
             setPermText(dlgBinding.permRowMic, "Micro thu âm (Phòng Thu Studio)", micGranted)
             val storageLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 "Bộ nhớ & Âm thanh (Đọc/Lưu tệp Pháp Thoại)"
@@ -846,7 +874,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
         }
         dlgBinding.permRowLocation.setOnClickListener {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            locationPermissionLauncher.launch(LOCATION_PERMISSIONS)
         }
         dlgBinding.permRowMic.setOnClickListener {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -901,48 +929,35 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         tv.text = "$label\n$badge"
     }
 
-    @SuppressLint("MissingPermission")
     private fun fetchAndSendNativeLocation() {
-        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        if (lm == null) {
-            Toast.makeText(this, "Thiết bị không hỗ trợ định vị", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val providers = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
-        var best: Location? = null
-        for (p in providers) {
-            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
-            if (best == null || loc.time > best.time) best = loc
-        }
-
-        if (best != null) {
-            sendLocationToWeb(best.latitude, best.longitude)
-            return
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val provider = when {
-                lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-                lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-                else -> null
-            }
-            if (provider != null) {
-                lm.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(this)) { loc ->
-                    if (loc != null) {
-                        sendLocationToWeb(loc.latitude, loc.longitude)
-                    } else {
-                        Toast.makeText(this, "Chưa lấy được vị trí — hãy bật GPS hoặc nhập tên thành phố", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                return
+        lifecycleScope.launch {
+            val resolved = NativeLocationHelper.resolveCurrentLocation(this@MainActivity)
+            if (resolved != null) {
+                sendLocationToWeb(resolved.latitude, resolved.longitude, resolved.cityName, resolved.sourceLabel)
+                Toast.makeText(
+                    this@MainActivity,
+                    "Đã cập nhật thời tiết (${resolved.sourceLabel}): ${resolved.cityName}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                binding.mainWebView.evaluateJavascript(
+                    "window.__VOUY_ON_NATIVE_LOCATION_ERROR__ && window.__VOUY_ON_NATIVE_LOCATION_ERROR__();",
+                    null
+                )
+                Toast.makeText(
+                    this@MainActivity,
+                    "Chưa lấy được vị trí — hãy kiểm tra GPS/kết nối mạng hoặc nhập tên tỉnh/thành",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
-        Toast.makeText(this, "Hãy bật dịch vụ Vị trí (GPS) trên máy hoặc nhập tên tỉnh/thành", Toast.LENGTH_SHORT).show()
     }
 
-    private fun sendLocationToWeb(lat: Double, lon: Double) {
+    private fun sendLocationToWeb(lat: Double, lon: Double, cityName: String, sourceLabel: String) {
+        val qCity = org.json.JSONObject.quote(cityName)
+        val qSource = org.json.JSONObject.quote(sourceLabel)
         binding.mainWebView.evaluateJavascript(
-            "window.__VOUY_ON_NATIVE_LOCATION__ && window.__VOUY_ON_NATIVE_LOCATION__($lat, $lon);",
+            "window.__VOUY_ON_NATIVE_LOCATION__ && window.__VOUY_ON_NATIVE_LOCATION__($lat, $lon, $qCity, $qSource);",
             null
         )
     }
@@ -1076,44 +1091,85 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun showSettingsDialog() {
+        if (isFinishing || isDestroyed) return
+        val dlgCtx = themedDialogContext()
+        val sb = DialogSettingsBinding.inflate(LayoutInflater.from(dlgCtx))
         val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
         val repo = VouyApplication.instance.downloadRepository
         val chHour = prefs.getInt("chant_hour", 19)
         val chMin = prefs.getInt("chant_minute", 30)
         val timeLabel = String.format(Locale.US, "%02d:%02d", chHour, chMin)
+        val curVer = AppUpdateManager.currentVersionName()
 
-        val labels = arrayOf(
-            "Nhắc ngày Mùng 1, Rằm & Lễ Phật (LPĐSHV)",
-            "Nhắc thời khóa Niệm Kinh hằng ngày ($timeLabel)",
-            "Thông báo khi có Pháp Thoại mới",
-            "Thông báo khi có Bài Viết Blog mới",
-            "Chỉ tải Pháp Thoại khi có Wi-Fi"
-        )
-        val checked = booleanArrayOf(
-            prefs.getBoolean("remind_lunar", true),
-            prefs.getBoolean("remind_daily_chant", false),
-            prefs.getBoolean("push_radio", true),
-            prefs.getBoolean("push_blog", true),
-            repo.isWifiOnlyEnabled()
-        )
+        val isDark = isCurrentThemeDark
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
 
-        MaterialAlertDialogBuilder(themedDialogContext())
-            .setTitle("Cài Đặt Vô Úy")
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+        sb.tvSettingsHeading.setTextColor(inkColor)
+        sb.tvSettingsVersion.setTextColor(mutedColor)
+        sb.tvSettingsVersion.text = "Phiên bản hiện tại: v$curVer"
+        sb.settingsDivider.setBackgroundColor(dividerColor)
+
+        val checkTint = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(clayColor, mutedColor)
+        )
+        listOf(sb.cbRemindLunar, sb.cbRemindChant, sb.cbPushRadio, sb.cbPushBlog, sb.cbWifiOnly).forEach { cb ->
+            cb.setTextColor(inkColor)
+            cb.buttonTintList = checkTint
+        }
+
+        sb.cbRemindLunar.isChecked = prefs.getBoolean("remind_lunar", true)
+        sb.cbRemindChant.isChecked = prefs.getBoolean("remind_daily_chant", false)
+        sb.cbRemindChant.text = "Nhắc thời khóa Niệm Kinh hằng ngày ($timeLabel)"
+        sb.cbPushRadio.isChecked = prefs.getBoolean("push_radio", true)
+        sb.cbPushBlog.isChecked = prefs.getBoolean("push_blog", true)
+        sb.cbWifiOnly.isChecked = repo.isWifiOnlyEnabled()
+
+        listOf(
+            sb.btnSettingsCheckUpdate,
+            sb.btnSettingsChantTime,
+            sb.btnSettingsStorageFolder,
+            sb.btnSettingsPermissions
+        ).forEach { btn ->
+            btn.setTextColor(inkColor)
+            btn.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        }
+
+        val knownUpdate = latestAvailableUpdate
+        sb.btnSettingsCheckUpdate.text = if (knownUpdate != null && AppUpdateManager.compareVersions(knownUpdate.versionName, curVer) > 0) {
+            "✨ Có bản cập nhật mới: v${knownUpdate.versionName}\nChạm để tải và cài đặt từ dl.vouy.io.vn"
+        } else {
+            "🔄 Kiểm tra cập nhật ứng dụng\nHiện tại: v$curVer • Nguồn: dl.vouy.io.vn"
+        }
+        sb.btnSettingsChantTime.text = "⏰ Chọn giờ nhắc Niệm Kinh hằng ngày\nGiờ hiện tại: $timeLabel"
+        sb.btnSettingsStorageFolder.text = "📂 Vị trí lưu Pháp Thoại đã tải\n${repo.getStorageDisplayLabel()}"
+
+        val dialog = MaterialAlertDialogBuilder(dlgCtx)
+            .setView(sb.root)
             .setPositiveButton("Lưu & Thử") { _, _ ->
+                val remindLunar = sb.cbRemindLunar.isChecked
+                val remindChant = sb.cbRemindChant.isChecked
+                val pushRadio = sb.cbPushRadio.isChecked
+                val pushBlog = sb.cbPushBlog.isChecked
+                val wifiOnly = sb.cbWifiOnly.isChecked
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    (checked[0] || checked[1] || checked[2] || checked[3]) &&
+                    (remindLunar || remindChant || pushRadio || pushBlog) &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 prefs.edit()
-                    .putBoolean("remind_lunar", checked[0])
-                    .putBoolean("remind_daily_chant", checked[1])
-                    .putBoolean("push_radio", checked[2])
-                    .putBoolean("push_blog", checked[3])
+                    .putBoolean("remind_lunar", remindLunar)
+                    .putBoolean("remind_daily_chant", remindChant)
+                    .putBoolean("push_radio", pushRadio)
+                    .putBoolean("push_blog", pushBlog)
                     .apply()
-                repo.setWifiOnlyEnabled(checked[4])
+                repo.setWifiOnlyEnabled(wifiOnly)
                 LunarReminderScheduler.clearTodayDeliveredFlags(this)
                 LunarReminderScheduler.scheduleAll(this)
                 VouyFirebaseMessagingService.syncTopicSubscriptions(this)
@@ -1121,9 +1177,187 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 LunarReminderScheduler.sendTestNotification(this)
                 Toast.makeText(this, "Đã lưu cài đặt & gửi thông báo thử!", Toast.LENGTH_SHORT).show()
             }
-            .setNeutralButton("Quyền") { _, _ -> showPermissionsCenterDialog() }
-            .setNegativeButton("Giờ nhắc") { _, _ -> showChantTimePicker() }
+            .setNegativeButton("Đóng", null)
+            .create()
+
+        sb.btnSettingsCheckUpdate.setOnClickListener {
+            dialog.dismiss()
+            checkAppUpdate(forceManual = true)
+        }
+        sb.btnSettingsChantTime.setOnClickListener {
+            dialog.dismiss()
+            showChantTimePicker()
+        }
+        sb.btnSettingsStorageFolder.setOnClickListener {
+            dialog.dismiss()
+            showStorageLocationDialog()
+        }
+        sb.btnSettingsPermissions.setOnClickListener {
+            dialog.dismiss()
+            showPermissionsCenterDialog()
+        }
+
+        dialog.show()
+    }
+
+    // Kiểm tra cập nhật ứng dụng từ Cloudflare https://dl.vouy.io.vn/
+    private fun checkAppUpdate(forceManual: Boolean) {
+        if (!offlineInterceptor.isNetworkAvailable()) {
+            if (forceManual) {
+                Toast.makeText(this, "Không có kết nối mạng để kiểm tra cập nhật", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (forceManual) {
+            Toast.makeText(this, "Đang quét bản mới nhất từ dl.vouy.io.vn...", Toast.LENGTH_SHORT).show()
+        }
+
+        lifecycleScope.launch {
+            val latest = runCatching {
+                AppUpdateManager.checkForUpdate(this@MainActivity, forceManual = forceManual)
+            }.getOrNull()
+
+            if (isFinishing || isDestroyed) return@launch
+
+            if (latest != null) {
+                latestAvailableUpdate = latest
+                AppUpdateManager.notifyUpdateAvailableIfNew(this@MainActivity, latest)
+                showUpdateAvailableDialog(latest)
+            } else if (forceManual) {
+                val remoteRaw = runCatching { AppUpdateManager.fetchLatestRelease() }.getOrNull()
+                if (remoteRaw == null) {
+                    Toast.makeText(this@MainActivity, "Không thể kết nối dl.vouy.io.vn lúc này", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Bạn đang dùng phiên bản mới nhất (v${AppUpdateManager.currentVersionName()})",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun showUpdateAvailableDialog(info: AppUpdateInfo) {
+        if (isFinishing || isDestroyed) return
+        val curVer = AppUpdateManager.currentVersionName()
+        val sizeLine = if (info.sizeLabel.isNotBlank()) "\nDung lượng: ${info.sizeLabel}" else ""
+        val notesLine = if (info.changelog.isNotBlank()) "\n\nNội dung mới:\n${info.changelog}" else ""
+        val message = "Phiên bản hiện tại: v$curVer\nPhiên bản mới nhất: v${info.versionName}$sizeLine\nTệp: ${info.fileName}$notesLine\n\nCập nhật ngay để nhận các bản sửa lỗi và tính năng mới nhất (dữ liệu cá nhân và Pháp Thoại đã tải sẽ được giữ nguyên)."
+
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Có bản cập nhật Vô Úy mới!")
+            .setMessage(message)
+            .setPositiveButton("Cập nhật ngay") { _, _ ->
+                AppUpdateManager.clearSkippedVersion(this)
+                startUpdateDownloadAndInstall(info)
+            }
+            .setNegativeButton("Để sau", null)
+            .setNeutralButton("Bỏ qua bản này") { _, _ ->
+                AppUpdateManager.markVersionSkipped(this, info.versionName)
+                Toast.makeText(this, "Đã ẩn nhắc nhở bản v${info.versionName}", Toast.LENGTH_SHORT).show()
+            }
             .show()
+    }
+
+    private fun startUpdateDownloadAndInstall(info: AppUpdateInfo) {
+        if (isFinishing || isDestroyed) return
+        updateDownloadJob?.cancel()
+
+        val dlgCtx = themedDialogContext()
+        val pb = DialogUpdateProgressBinding.inflate(LayoutInflater.from(dlgCtx))
+        val isDark = isCurrentThemeDark
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+
+        pb.tvUpdateProgressTitle.setTextColor(inkColor)
+        pb.tvUpdateProgressTitle.text = "Đang tải Vô Úy v${info.versionName}..."
+        pb.tvUpdateProgressSub.setTextColor(mutedColor)
+        pb.pbUpdateDownload.progressTintList = ColorStateList.valueOf(clayColor)
+
+        val progressDialog = MaterialAlertDialogBuilder(dlgCtx)
+            .setView(pb.root)
+            .setCancelable(false)
+            .setNegativeButton("Hủy") { _, _ ->
+                updateDownloadJob?.cancel()
+                Toast.makeText(this, "Đã hủy tải bản cập nhật", Toast.LENGTH_SHORT).show()
+            }
+            .create()
+        progressDialog.show()
+
+        updateDownloadJob = lifecycleScope.launch {
+            val result = AppUpdateManager.downloadApk(this@MainActivity, info) { pct, doneBytes, totalBytes ->
+                runOnUiThread {
+                    if (!progressDialog.isShowing) return@runOnUiThread
+                    if (pct >= 0) {
+                        pb.pbUpdateDownload.isIndeterminate = false
+                        pb.pbUpdateDownload.progress = pct
+                        pb.tvUpdateProgressSub.text =
+                            "$pct% • ${DownloadedTrackAdapter.formatBytes(doneBytes)} / ${DownloadedTrackAdapter.formatBytes(totalBytes)}"
+                    } else {
+                        pb.pbUpdateDownload.isIndeterminate = true
+                        pb.tvUpdateProgressSub.text = "Đã tải ${DownloadedTrackAdapter.formatBytes(doneBytes)}..."
+                    }
+                }
+            }
+
+            if (progressDialog.isShowing) progressDialog.dismiss()
+            if (isFinishing || isDestroyed) return@launch
+
+            result.onSuccess { apkFile ->
+                launchApkInstaller(apkFile)
+            }.onFailure { err ->
+                if (err is java.util.concurrent.CancellationException) return@onFailure
+                MaterialAlertDialogBuilder(themedDialogContext())
+                    .setTitle("Không thể tải bản cập nhật")
+                    .setMessage("${err.localizedMessage ?: "Lỗi kết nối mạng"}.\n\nBạn có muốn mở trang dl.vouy.io.vn trên trình duyệt để tải trực tiếp không?")
+                    .setPositiveButton("Mở dl.vouy.io.vn") { _, _ ->
+                        webViewClient.openCustomTab(Uri.parse(info.downloadUrl))
+                    }
+                    .setNegativeButton("Đóng", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        if (!apkFile.exists()) {
+            Toast.makeText(this, "Không tìm thấy tệp APK đã tải", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingInstallApkFile = apkFile
+            MaterialAlertDialogBuilder(themedDialogContext())
+                .setTitle("Cấp quyền cài đặt bản cập nhật")
+                .setMessage("Android yêu cầu bật mục 'Cho phép từ nguồn này' cho Vô Úy Blog để cài đặt bản cập nhật mới. Sau khi bật xong, chỉ cần bấm Quay lại.")
+                .setPositiveButton("Mở cài đặt") { _, _ ->
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }.onFailure {
+                        Toast.makeText(this, "Hãy bật quyền Cài đặt ứng dụng không xác định cho Vô Úy", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("Để sau") { _, _ -> pendingInstallApkFile = null }
+                .show()
+            return
+        }
+
+        runCatching {
+            val contentUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(installIntent)
+        }.onFailure {
+            Toast.makeText(this, "Không thể mở trình cài đặt APK lúc này", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showChantTimePicker() {
@@ -1575,6 +1809,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             binding.bottomNav.selectedItemId = R.id.nav_library
             return
         }
+        if (intent.action == ACTION_CHECK_UPDATE) {
+            mainHandler.postDelayed({ checkAppUpdate(forceManual = true) }, 400L)
+            return
+        }
         val uri = intent.data
         if (intent.action == ACTION_AUTH_CALLBACK || (uri != null && uri.scheme == "vouyapp" && uri.host == "auth-callback")) {
             if (uri != null) handleAuthCallbackUri(uri)
@@ -1927,11 +2165,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     override fun onRequestCurrentLocation() {
         runOnUiThread {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            if (NativeLocationHelper.hasAnyLocationPermission(this)) {
                 fetchAndSendNativeLocation()
             } else {
                 pendingLocationToWeb = true
-                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                locationPermissionLauncher.launch(LOCATION_PERMISSIONS)
             }
         }
     }
@@ -1965,5 +2203,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         private const val FILTER_DOWNLOADING = "__DOWNLOADING__"
         const val ACTION_OPEN_DOWNLOADS = "vn.io.vouy.app.ACTION_OPEN_DOWNLOADS"
         const val ACTION_AUTH_CALLBACK = "vn.io.vouy.app.ACTION_AUTH_CALLBACK"
+        const val ACTION_CHECK_UPDATE = "vn.io.vouy.app.ACTION_CHECK_UPDATE"
+        private val LOCATION_PERMISSIONS = arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
     }
 }

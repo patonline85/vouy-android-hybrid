@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/updateProgressRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:id="@+id/tvUpdateProgressTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Đang tải bản cập nhật Vô Úy..."
+        android:textColor="@color/vouy_light_ink"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvUpdateProgressSub"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="Đang kết nối tới dl.vouy.io.vn..."
+        android:textColor="@color/vouy_light_ink_muted"
+        android:textSize="12.5sp" />
+
+    <ProgressBar
+        android:id="@+id/pbUpdateDownload"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="8dp"
+        android:layout_marginTop="14dp"
+        android:indeterminate="true"
+        android:max="100"
+        android:progress="0"
+        android:progressTint="@color/vouy_light_clay" />
+
+</LinearLayout>

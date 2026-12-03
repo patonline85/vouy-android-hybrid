@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Tên phiên bản (để trống sẽ tự đặt 2.2.<run_number>)"
+        description: "Tên phiên bản (để trống sẽ tự đặt 2.3.<run_number>)"
         required: false
         default: ""
       publish_release:
@@ -52,7 +52,7 @@ jobs:
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             VER_NAME="${GITHUB_REF_NAME#v}"
           else
-            VER_NAME="2.2.${{ github.run_number }}"
+            VER_NAME="2.3.${{ github.run_number }}"
           fi
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
@@ -153,11 +153,10 @@ jobs:
           TITLE="Vô Úy Android ${TAG}"
           NOTES="Bản nâng cấp **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
 
-          ### Cải tiến trong v2.2
-          - **Sửa lỗi mất icon/chữ thanh menu dưới trên điện thoại bật 3 nút điều hướng trong màn hình**: Tiêu thụ \`WindowInsetsCompat.CONSUMED\` tại \`rootContainer\` và ghi đè listener nội bộ của Material3 \`BottomNavigationView\` (giữ \`paddingBottom = 0dp\`), hiển thị đều đẹp 56dp trên cả chế độ Cử chỉ lẫn 3 nút điều hướng.
-          - **Sửa lỗi Quản Lý API (\`quanlyapi.html\`) đăng nhập xong quay lại app không nhận phiên**: Tích hợp đăng nhập Google 2 tầng — ưu tiên **Android Credential Manager Native** (bảng chọn tài khoản 1 chạm ngay trong app) và tự động dự phòng **Chrome Custom Tabs + Deep Link \`vouyapp://auth-callback\`** (\`AuthCallbackActivity\` tự đóng tab, xác thực \`nonce\` và bơm \`idToken\` thẳng vào WebView gọi \`signInWithCredential\`).
-          - **Sửa lỗi Niệm Kinh (\`niemkinh.vouy.io.vn\`) chọn tài khoản xong trắng màn hình & treo cứng**: Chặn luồng \`signInWithPopup\` bị cắt \`window.opener\` trong WebView, định tuyến qua cầu nối Google Auth 2 tầng của App Android và đồng bộ trực tiếp vào Firebase Auth của Niệm Kinh (không còn trắng màn hình hay treo).
-          - Giữ nguyên toàn bộ cải tiến v2.1 (Sáng/Tối không nhảy, phục hồi phát Pháp Thoại tải cũ, hợp nhất trình phát Media3 + Full Player, quyền Bộ nhớ & chọn thư mục lưu \`Music/VoUy\` / Thẻ SD)."
+          ### Tính năng mới & Sửa lỗi trong v2.3
+          - **Tự động cập nhật ứng dụng từ Cloudflare (\`https://dl.vouy.io.vn/\`)**: Tự quét danh sách file APK mới nhất trên \`dl.vouy.io.vn\` (hỗ trợ kiểm tra ngầm + thông báo khi có bản mới + nút **Kiểm tra cập nhật** ngay trong Cài Đặt Vô Úy + tải trực tiếp có thanh tiến trình % và mở cài đặt 1 chạm).
+          - **Sửa & nâng cấp định vị Thời tiết đa nguồn (GPS + Mạng di động/Wi-Fi + IP Internet)**: Bổ sung quyền \`ACCESS_FINE_LOCATION\`, chạy song song \`FUSED\` / \`GPS\` / \`NETWORK\` và tự động dự phòng định vị mạng IP khi ở trong nhà kín hoặc tắt GPS, giải mã tên tỉnh/quận tiếng Việt ngay trên Native và tự cập nhật trực tiếp lên Trang Chủ.
+          - Giữ nguyên toàn bộ cải tiến v2.2 (Sửa menu 3 nút điều hướng trong màn hình, đăng nhập Google Firebase 2 tầng cho Quản Lý API & Niệm Kinh, Full Player Media3, chọn thư mục lưu Pháp Thoại)."
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${{ steps.apk.outputs.file }}" --clobber

@@ -11,5 +11,7 @@
 -keep class vn.io.vouy.app.notifications.** { *; }
 -keep class vn.io.vouy.app.download.** { *; }
 -keep class vn.io.vouy.app.auth.** { *; }
+-keep class vn.io.vouy.app.update.** { *; }
+-keep class vn.io.vouy.app.location.** { *; }
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
