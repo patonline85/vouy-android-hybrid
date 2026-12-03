@@ -153,7 +153,8 @@ jobs:
           TITLE="Vô Úy Android ${TAG}"
           NOTES="Bản nâng cấp **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
 
-          ### Sửa triệt để đăng nhập Google Firebase (v2.2)
+          ### Cải tiến trong v2.2
+          - **Sửa lỗi mất icon/chữ thanh menu dưới trên điện thoại bật 3 nút điều hướng trong màn hình**: Tiêu thụ \`WindowInsetsCompat.CONSUMED\` tại \`rootContainer\` và ghi đè listener nội bộ của Material3 \`BottomNavigationView\` (giữ \`paddingBottom = 0dp\`), hiển thị đều đẹp 56dp trên cả chế độ Cử chỉ lẫn 3 nút điều hướng.
           - **Sửa lỗi Quản Lý API (\`quanlyapi.html\`) đăng nhập xong quay lại app không nhận phiên**: Tích hợp đăng nhập Google 2 tầng — ưu tiên **Android Credential Manager Native** (bảng chọn tài khoản 1 chạm ngay trong app) và tự động dự phòng **Chrome Custom Tabs + Deep Link \`vouyapp://auth-callback\`** (\`AuthCallbackActivity\` tự đóng tab, xác thực \`nonce\` và bơm \`idToken\` thẳng vào WebView gọi \`signInWithCredential\`).
           - **Sửa lỗi Niệm Kinh (\`niemkinh.vouy.io.vn\`) chọn tài khoản xong trắng màn hình & treo cứng**: Chặn luồng \`signInWithPopup\` bị cắt \`window.opener\` trong WebView, định tuyến qua cầu nối Google Auth 2 tầng của App Android và đồng bộ trực tiếp vào Firebase Auth của Niệm Kinh (không còn trắng màn hình hay treo).
           - Giữ nguyên toàn bộ cải tiến v2.1 (Sáng/Tối không nhảy, phục hồi phát Pháp Thoại tải cũ, hợp nhất trình phát Media3 + Full Player, quyền Bộ nhớ & chọn thư mục lưu \`Music/VoUy\` / Thẻ SD)."

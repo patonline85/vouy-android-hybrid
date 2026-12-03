@@ -398,8 +398,21 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             view.setPadding(sysBars.left, sysBars.top, sysBars.right, maxOf(sysBars.bottom, ime.bottom))
             pushSafeAreaToWeb()
-            insets
+            // Tiêu thụ inset sau khi rootContainer đã chừa lề an toàn để BottomNavigationView không cộng trùng trên máy có thanh 3 nút
+            WindowInsetsCompat.CONSUMED
         }
+
+        // Ghi đè listener nội bộ của Material3 BottomNavigationView: luôn giữ paddingBottom = 0dp
+        // (khắc phục triệt để lỗi mất icon/chữ menu dưới khi điện thoại bật 3 nút điều hướng trong màn hình)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNav) { v, _ ->
+            v.setPadding(0, 0, 0, 0)
+            for (i in 0 until binding.bottomNav.childCount) {
+                binding.bottomNav.getChildAt(i).setPadding(0, 0, 0, 0)
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+        binding.bottomNav.setPadding(0, 0, 0, 0)
+        ViewCompat.requestApplyInsets(binding.rootContainer)
     }
 
     private fun pushSafeAreaToWeb() {

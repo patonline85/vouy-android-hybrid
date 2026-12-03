@@ -238,12 +238,14 @@
         android:layout_height="0.75dp"
         android:background="@color/vouy_divider" />
 
-    <!-- Thanh Điều Hướng 5 Mục Gọn 56dp (Tắt double bottom inset) -->
+    <!-- Thanh Điều Hướng 5 Mục Gọn 56dp (Chống cộng trùng bottom inset trên máy dùng 3 nút điều hướng) -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="56dp"
         android:minHeight="56dp"
+        android:paddingTop="0dp"
+        android:paddingBottom="0dp"
         android:background="@color/vouy_surface"
         app:elevation="0dp"
         app:itemActiveIndicatorStyle="@null"
@@ -255,7 +257,6 @@
         app:itemTextAppearanceInactive="@style/VouyBottomNavTextInactive"
         app:itemTextColor="@color/nav_item_color"
         app:labelVisibilityMode="labeled"
-        app:menu="@menu/menu_bottom_nav"
-        app:paddingBottomSystemWindowInsets="false" />
+        app:menu="@menu/menu_bottom_nav" />
 
 </LinearLayout>
