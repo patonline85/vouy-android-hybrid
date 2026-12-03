@@ -91,6 +91,7 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.documentfile:documentfile:1.0.1")
 
     // Jetpack Media3 (ExoPlayer + MediaSessionService cho Radio Pháp Thoại nền & Offline)
     implementation("androidx.media3:media3-exoplayer:1.5.1")

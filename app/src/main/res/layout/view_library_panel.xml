@@ -74,13 +74,48 @@
         android:layout_height="1dp"
         android:background="@color/vouy_divider" />
 
+    <!-- Thanh chọn vị trí lưu Pháp Thoại (Music/VoUy, Bộ nhớ riêng, hoặc Thư mục tùy chọn / Thẻ SD) -->
+    <LinearLayout
+        android:id="@+id/storageLocationBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_pill_soft"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="9dp">
+
+        <TextView
+            android:id="@+id/tvStorageLocationLabel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Lưu tại: Music/VoUy (Công khai)"
+            android:textColor="@color/vouy_ink"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvStorageChangeBtn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="10dp"
+            android:text="Đổi thư mục"
+            android:textColor="@color/vouy_clay"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- Ô tìm kiếm + Bộ lọc chuyên mục -->
     <EditText
         android:id="@+id/etSearchDownloads"
         android:layout_width="match_parent"
         android:layout_height="42dp"
         android:layout_marginHorizontal="14dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="10dp"
         android:background="@drawable/bg_pill_soft"
         android:hint="Tìm bài pháp thoại đã tải..."
         android:imeOptions="actionSearch"

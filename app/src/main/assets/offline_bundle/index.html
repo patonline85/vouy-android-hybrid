@@ -29,7 +29,7 @@
 	<link rel="apple-touch-icon" href="/logo.png?v=3">
 	<link rel="icon" href="logo.png" type="image/png">
 	<script src="/vouy-theme.js?v=20261130c"></script>
-	<script src="/android-bridge.js?v=20261203c"></script>
+	<script src="/android-bridge.js?v=20261203d"></script>
 	<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDCZWXMH"></script>
 	<script>
 	  window.dataLayer = window.dataLayer || [];
@@ -1667,11 +1667,8 @@
             setEcoTopbarVisible(false);
             setEcoLoading(false);
 
-            // Giữ Radio chạy nền nếu đang phát; chỉ giải phóng iframe ứng dụng khác
+            // Giữ Radio chạy nền và giữ nguyên iframe đang đọc (Blog/Kinh Văn) để quay lại không mất vị trí đọc
             moveRadioFrameToBackground();
-            if (isEcoMode && contentFrame) {
-                contentFrame.src = 'about:blank';
-            }
             isEcoMode = false;
             currentEcoUrl = '';
 
@@ -1749,11 +1746,30 @@
                 }
             } else {
                 moveRadioFrameToBackground();
-                setEcoLoading(true);
                 if (contentFrame) {
                     contentFrame.title = title || 'Vô Úy';
                     contentFrame.classList.remove('hidden');
-                    contentFrame.src = url;
+                    let targetHost = '';
+                    let targetPath = '/';
+                    try {
+                        const parsed = new URL(url);
+                        targetHost = parsed.hostname.toLowerCase();
+                        targetPath = parsed.pathname + parsed.search;
+                    } catch (_e) {}
+                    const isSameHostRoot = Boolean(
+                        targetHost &&
+                        contentFrame.dataset.loadedHost === targetHost &&
+                        (targetPath === '/' || targetPath === '') &&
+                        contentFrame.src &&
+                        contentFrame.src !== 'about:blank'
+                    );
+                    if (isSameHostRoot) {
+                        setEcoLoading(false);
+                    } else {
+                        setEcoLoading(true);
+                        contentFrame.dataset.loadedHost = targetHost;
+                        contentFrame.src = url;
+                    }
                 }
             }
 
@@ -3145,7 +3161,10 @@
                 }
 
                 if (data.type === 'VOUY_PLAY_RADIO_TRACK' && data.track && typeof data.track === 'object') {
-                    toggleLocalTrack(data.track, Array.isArray(data.playlist) ? data.playlist : [data.track]);
+                    const handler = (window.VouyLotusPlayer && typeof window.VouyLotusPlayer.toggleLocalTrack === 'function')
+                        ? window.VouyLotusPlayer.toggleLocalTrack
+                        : toggleLocalTrack;
+                    handler(data.track, Array.isArray(data.playlist) ? data.playlist : [data.track]);
                     return;
                 }
 

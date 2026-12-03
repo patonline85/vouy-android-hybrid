@@ -117,38 +117,43 @@ class VouyDatabaseHelper(context: Context) :
     @Synchronized
     fun savePlaybackPosition(trackId: String, positionMs: Long, durationMs: Long) {
         if (trackId.isBlank()) return
+        val safeDur = durationMs.coerceAtLeast(0L)
+        // Bug 2 fix: nếu đã nghe gần hết bài (còn <= 12 giây) -> tự reset vị trí về 0 để lần sau bấm phát từ đầu
+        val safePos = if (safeDur > 15_000L && positionMs >= safeDur - 12_000L) 0L else positionMs.coerceAtLeast(0L)
         val now = System.currentTimeMillis()
         val cv = ContentValues().apply {
             put("track_id", trackId)
-            put("position_ms", positionMs.coerceAtLeast(0L))
-            put("duration_ms", durationMs.coerceAtLeast(0L))
+            put("position_ms", safePos)
+            put("duration_ms", safeDur)
             put("updated_at", now)
         }
         writableDatabase.insertWithOnConflict(TABLE_POSITIONS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
 
-        // Đồng bộ luôn sang bảng downloads nếu bài đã tải
         val dlCv = ContentValues().apply {
-            put("last_position_ms", positionMs.coerceAtLeast(0L))
-            if (durationMs > 0L) put("duration_ms", durationMs)
+            put("last_position_ms", safePos)
+            if (safeDur > 0L) put("duration_ms", safeDur)
         }
         writableDatabase.update(TABLE_DOWNLOADS, dlCv, "id = ?", arrayOf(trackId))
     }
 
     @Synchronized
-    fun getPlaybackPosition(trackId: String): Long {
-        if (trackId.isBlank()) return 0L
+    fun getPlaybackPositionInfo(trackId: String): Pair<Long, Long> {
+        if (trackId.isBlank()) return Pair(0L, 0L)
         readableDatabase.query(
             TABLE_POSITIONS,
-            arrayOf("position_ms"),
+            arrayOf("position_ms", "duration_ms"),
             "track_id = ?",
             arrayOf(trackId),
             null,
             null,
             null
         ).use { cursor ->
-            return if (cursor.moveToFirst()) cursor.getLong(0) else 0L
+            return if (cursor.moveToFirst()) Pair(cursor.getLong(0), cursor.getLong(1)) else Pair(0L, 0L)
         }
     }
+
+    @Synchronized
+    fun getPlaybackPosition(trackId: String): Long = getPlaybackPositionInfo(trackId).first
 
     private fun readTrack(c: Cursor): AudioTrack = AudioTrack(
         id = c.getString(c.getColumnIndexOrThrow("id")),

@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/fullPlayerRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/vouy_light_surface"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="24dp">
+
+    <!-- Thanh kéo Bottom Sheet -->
+    <View
+        android:id="@+id/fullPlayerHandle"
+        android:layout_width="40dp"
+        android:layout_height="4dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="14dp"
+        android:background="@drawable/bg_pill_soft" />
+
+    <!-- Header: Trạng thái nguồn phát + nút đóng -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvFullBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_soft"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="RADIO VÔ ÚY • TRỰC TUYẾN"
+            android:textColor="@color/vouy_light_clay"
+            android:textSize="10.5sp"
+            android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnFullClose"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Thu gọn trình phát"
+            android:src="@drawable/ic_close"
+            app:tint="@color/vouy_light_ink_muted" />
+    </LinearLayout>
+
+    <!-- Logo Hoa Sen Vô Úy -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardFullArtwork"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="16dp"
+        app:cardBackgroundColor="@color/vouy_light_paper"
+        app:cardCornerRadius="26dp"
+        app:cardElevation="0dp"
+        app:strokeColor="@color/vouy_divider"
+        app:strokeWidth="1dp">
+
+        <ImageView
+            android:id="@+id/ivFullLotus"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_vouy_logo" />
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Tên bài Pháp Thoại & Chuyên mục -->
+    <TextView
+        android:id="@+id/tvFullTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="2"
+        android:text="Radio Vô Úy"
+        android:textColor="@color/vouy_light_ink"
+        android:textSize="17sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/tvFullCategory"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="Pháp Thoại"
+        android:textColor="@color/vouy_light_ink_muted"
+        android:textSize="12.5sp" />
+
+    <!-- Thanh tua thời gian -->
+    <SeekBar
+        android:id="@+id/seekFullPlayer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:max="1000"
+        android:progress="0"
+        android:progressTint="@color/vouy_light_clay"
+        android:thumbTint="@color/vouy_light_clay" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvFullCurrent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="00:00"
+            android:textColor="@color/vouy_light_ink_muted"
+            android:textSize="11.5sp" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/tvFullDuration"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="00:00"
+            android:textColor="@color/vouy_light_ink_muted"
+            android:textSize="11.5sp" />
+    </LinearLayout>
+
+    <!-- Hàng nút điều khiển chính: Prev / -15s / Play-Pause / +15s / Next -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btnFullPrev"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Bài trước"
+            android:src="@drawable/ic_skip_prev"
+            app:tint="@color/vouy_light_ink" />
+
+        <TextView
+            android:id="@+id/btnFullRew15"
+            android:layout_width="48dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="8dp"
+            android:background="@drawable/bg_pill_soft"
+            android:gravity="center"
+            android:text="-15s"
+            android:textColor="@color/vouy_light_ink"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnFullPlayPause"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:layout_marginHorizontal="10dp"
+            android:background="@drawable/bg_pill_soft"
+            android:contentDescription="Phát hoặc Tạm dừng"
+            android:padding="14dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play"
+            app:tint="@color/vouy_light_on_clay" />
+
+        <TextView
+            android:id="@+id/btnFullFwd15"
+            android:layout_width="48dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="8dp"
+            android:background="@drawable/bg_pill_soft"
+            android:gravity="center"
+            android:text="+15s"
+            android:textColor="@color/vouy_light_ink"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnFullNext"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Bài tiếp theo"
+            android:src="@drawable/ic_skip_next"
+            app:tint="@color/vouy_light_ink" />
+    </LinearLayout>
+
+    <!-- Hàng tiện ích nhanh: Tốc độ / Hẹn giờ / Tải về / Mở Radio -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnFullSpeed"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_soft"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:text="1x"
+            android:textColor="@color/vouy_light_clay"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnFullTimer"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_soft"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:text="Hẹn giờ"
+            android:textColor="@color/vouy_light_clay"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnFullDownload"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_soft"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:text="Tải về"
+            android:textColor="@color/vouy_light_clay"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnFullOpenRadio"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill_soft"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingHorizontal="6dp"
+            android:text="Mở Radio"
+            android:textColor="@color/vouy_light_clay"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+</LinearLayout>

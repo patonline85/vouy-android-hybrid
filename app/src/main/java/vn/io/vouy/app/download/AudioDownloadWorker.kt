@@ -19,6 +19,12 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
+/**
+ * Worker tải Pháp Thoại nền (v2.1):
+ *  - Tải vào staging với Resume Range + If-Range ETag chống ghép nhầm file hỏng (Bug 7).
+ *  - Xác thực Content-Type âm thanh thật & kích thước > 8KB chống lưu nhầm trang HTML lỗi (Bug 2).
+ *  - Ghi kết quả vào đúng nơi người dùng đã chọn (Music/VoUy, Bộ nhớ riêng, hoặc Thư mục SAF/Thẻ SD).
+ */
 class AudioDownloadWorker(
     appContext: Context,
     workerParams: WorkerParameters
@@ -30,7 +36,6 @@ class AudioDownloadWorker(
         .followRedirects(true)
         .build()
 
-    // B21: Bắt buộc cho setExpedited trên Android 12+
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val trackId = inputData.getString(KEY_TRACK_ID) ?: "dl"
         val title = inputData.getString(KEY_TITLE) ?: "Pháp Thoại"
@@ -41,32 +46,52 @@ class AudioDownloadWorker(
         val trackId = inputData.getString(KEY_TRACK_ID) ?: return@withContext Result.failure()
         val title = inputData.getString(KEY_TITLE) ?: "Pháp Thoại"
         val remoteUrl = inputData.getString(KEY_REMOTE_URL) ?: return@withContext Result.failure()
-        val localPath = inputData.getString(KEY_LOCAL_PATH) ?: return@withContext Result.failure()
 
         val repo = VouyApplication.instance.downloadRepository
         val notifId = trackId.hashCode() and 0x7FFFFFFF
-        val targetFile = File(localPath).also { it.parentFile?.mkdirs() }
-        val partFile = File("$localPath.part")
+        val safeId = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val partFile = File(repo.stagingDir, "$safeId.part")
+        val etagFile = File(repo.stagingDir, "$safeId.etag")
 
         runCatching { setForeground(createForegroundInfo(notifId, title, 0)) }
         repo.updateDownloadProgress(trackId, DownloadStatus.DOWNLOADING, 0)
 
         try {
             val existingBytes = if (partFile.exists()) partFile.length() else 0L
+            val savedEtag = if (etagFile.exists()) runCatching { etagFile.readText().trim() }.getOrDefault("") else ""
+
             val reqBuilder = Request.Builder().url(remoteUrl)
             if (existingBytes > 0L) {
                 reqBuilder.addHeader("Range", "bytes=$existingBytes-")
+                if (savedEtag.isNotBlank()) {
+                    reqBuilder.addHeader("If-Range", savedEtag)
+                }
             }
 
             client.newCall(reqBuilder.build()).execute().use { response ->
                 if (!response.isSuccessful && response.code != 206) {
                     if (response.code == 416 && partFile.exists()) {
                         partFile.delete()
+                        etagFile.delete()
                         return@withContext Result.retry()
                     }
                     repo.updateDownloadProgress(trackId, DownloadStatus.FAILED, 0)
                     notifyFailed(notifId + 2, title, "Máy chủ trả mã lỗi HTTP ${response.code}")
                     return@withContext Result.failure()
+                }
+
+                // Xác thực Content-Type không phải trang HTML/JSON lỗi
+                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                if (contentType.startsWith("text/html") || contentType.startsWith("text/plain") || contentType.startsWith("application/json")) {
+                    partFile.delete()
+                    etagFile.delete()
+                    repo.updateDownloadProgress(trackId, DownloadStatus.FAILED, 0)
+                    notifyFailed(notifId + 2, title, "Tệp máy chủ không phải định dạng âm thanh hợp lệ")
+                    return@withContext Result.failure()
+                }
+
+                response.header("ETag")?.trim()?.takeIf { it.isNotBlank() }?.let { etag ->
+                    runCatching { etagFile.writeText(etag) }
                 }
 
                 val isResume = response.code == 206 && existingBytes > 0L
@@ -110,20 +135,31 @@ class AudioDownloadWorker(
                     }
                 }
 
-                if (targetFile.exists()) targetFile.delete()
-                if (!partFile.renameTo(targetFile)) {
-                    partFile.copyTo(targetFile, overwrite = true)
+                // Xác thực dung lượng tệp hợp lệ (> 8 KB) trước khi xác nhận hoàn tất
+                if (!partFile.exists() || partFile.length() < 8192L) {
                     partFile.delete()
+                    etagFile.delete()
+                    repo.updateDownloadProgress(trackId, DownloadStatus.FAILED, 0)
+                    notifyFailed(notifId + 2, title, "Tệp tải về bị thiếu dữ liệu, vui lòng thử lại")
+                    return@withContext Result.failure()
                 }
+
+                runCatching { etagFile.delete() }
+                val (finalLocation, finalSize) = repo.persistCompletedFileToConfiguredStorage(
+                    stagedFile = partFile,
+                    trackId = trackId,
+                    title = title,
+                    remoteUrl = remoteUrl
+                )
 
                 repo.updateDownloadProgress(
                     trackId = trackId,
                     status = DownloadStatus.COMPLETED,
                     progress = 100,
-                    sizeBytes = targetFile.length(),
-                    localPath = targetFile.absolutePath
+                    sizeBytes = finalSize,
+                    localPath = finalLocation
                 )
-                notifyCompleted(notifId + 1, title)
+                notifyCompleted(notifId + 1, title, repo.getStorageDisplayLabel())
                 Result.success()
             }
         } catch (e: Exception) {
@@ -154,11 +190,11 @@ class AudioDownloadWorker(
         }
     }
 
-    private fun notifyCompleted(notifId: Int, title: String) {
+    private fun notifyCompleted(notifId: Int, title: String, storageLabel: String) {
         val nm = applicationContext.getSystemService(NotificationManager::class.java) ?: return
         val notif = NotificationCompat.Builder(applicationContext, VouyApplication.CHANNEL_DOWNLOADS)
             .setSmallIcon(R.drawable.ic_lotus_notif)
-            .setContentTitle("Đã tải xong Pháp Thoại")
+            .setContentTitle("Đã tải xong ($storageLabel)")
             .setContentText(title)
             .setAutoCancel(true)
             .build()
@@ -180,6 +216,5 @@ class AudioDownloadWorker(
         const val KEY_TRACK_ID = "track_id"
         const val KEY_TITLE = "title"
         const val KEY_REMOTE_URL = "remote_url"
-        const val KEY_LOCAL_PATH = "local_path"
     }
 }

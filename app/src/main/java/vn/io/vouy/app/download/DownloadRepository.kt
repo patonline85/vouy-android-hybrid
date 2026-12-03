@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.documentfile.provider.DocumentFile
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -51,13 +52,56 @@ class DownloadRepository(
             return File(base, "phapthoai").apply { mkdirs() }
         }
 
+    val stagingDir: File
+        get() = File(context.cacheDir, "dl_staging").apply { mkdirs() }
+
     init {
         reloadFromDb()
     }
 
+    fun getStorageMode(): String = prefs.getString(PREF_STORAGE_MODE, STORAGE_PUBLIC_MUSIC) ?: STORAGE_PUBLIC_MUSIC
+
+    fun setStorageMode(mode: String) {
+        prefs.edit().putString(PREF_STORAGE_MODE, mode).apply()
+    }
+
+    fun getCustomSafTreeUri(): Uri? {
+        val raw = prefs.getString(PREF_SAF_URI, null) ?: return null
+        return runCatching { Uri.parse(raw) }.getOrNull()
+    }
+
+    fun setCustomSafFolder(treeUri: Uri, label: String) {
+        prefs.edit()
+            .putString(PREF_STORAGE_MODE, STORAGE_CUSTOM_SAF)
+            .putString(PREF_SAF_URI, treeUri.toString())
+            .putString(PREF_SAF_LABEL, label.ifBlank { "Thư mục đã chọn" })
+            .apply()
+    }
+
+    fun getStorageDisplayLabel(): String = when (getStorageMode()) {
+        STORAGE_PUBLIC_MUSIC -> "Music/VoUy (Công khai)"
+        STORAGE_CUSTOM_SAF -> prefs.getString(PREF_SAF_LABEL, "Thư mục tùy chọn") ?: "Thư mục tùy chọn"
+        else -> "Bộ nhớ riêng ứng dụng"
+    }
+
+    fun isLocalSourceReadable(localPath: String): Boolean {
+        if (localPath.isBlank()) return false
+        return if (localPath.startsWith("content://")) {
+            runCatching {
+                val uri = Uri.parse(localPath)
+                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                    afd.length == -1L || afd.length > 4096L
+                } ?: false
+            }.getOrDefault(false)
+        } else {
+            val f = File(localPath)
+            f.exists() && f.length() > 4096L
+        }
+    }
+
     fun reloadFromDb() {
         val list = db.getAllTracks().map { t ->
-            if (t.status == DownloadStatus.COMPLETED && t.localPath.isNotBlank() && !File(t.localPath).exists()) {
+            if (t.status == DownloadStatus.COMPLETED && t.localPath.isNotBlank() && !isLocalSourceReadable(t.localPath)) {
                 db.updateProgress(t.id, DownloadStatus.FAILED, 0)
                 t.copy(status = DownloadStatus.FAILED, progress = 0)
             } else {
@@ -73,17 +117,20 @@ class DownloadRepository(
         prefs.edit().putBoolean("dl_wifi_only", enabled).apply()
     }
 
-    fun getCompletedLocalFile(trackId: String): File? {
+    /**
+     * Trả về Uri phát được cho ExoPlayer (hỗ trợ cả file:// cũ trong bộ nhớ riêng lẫn content:// của MediaStore / SAF).
+     */
+    fun resolvePlayableLocalUri(trackId: String): Uri? {
         val track = db.getTrack(trackId) ?: return null
         if (track.status != DownloadStatus.COMPLETED || track.localPath.isBlank()) return null
-        val file = File(track.localPath)
-        return if (file.exists() && file.length() > 0L) file else null
+        if (!isLocalSourceReadable(track.localPath)) return null
+        return if (track.localPath.startsWith("content://")) {
+            Uri.parse(track.localPath)
+        } else {
+            Uri.fromFile(File(track.localPath))
+        }
     }
 
-    /**
-     * A5: Tra cứu thông tin bài Pháp Thoại từ PocketBase khi người dùng bấm nút tải trong Radio
-     * rồi tự động đưa vào hàng đợi tải về kho ngoại tuyến.
-     */
     fun enqueueFromCmsUrl(recordId: String, audioUrl: String, onQueued: (String) -> Unit) {
         scope.launch {
             var title = runCatching {
@@ -132,18 +179,17 @@ class DownloadRepository(
         }
     }
 
-    fun enqueueDownload(track: AudioTrack) {
+    fun enqueueDownload(track: AudioTrack, forceRedownload: Boolean = false) {
         if (track.remoteUrl.isBlank()) return
         val existing = db.getTrack(track.id)
-        if (existing != null && existing.status == DownloadStatus.COMPLETED && File(existing.localPath).exists()) {
+        if (!forceRedownload && existing != null && existing.status == DownloadStatus.COMPLETED && isLocalSourceReadable(existing.localPath)) {
             reloadFromDb()
             return
         }
 
         val queued = track.copy(
             status = DownloadStatus.QUEUED,
-            progress = 0,
-            localPath = resolveTargetFile(track.id, track.remoteUrl).absolutePath
+            progress = 0
         )
         db.upsertTrack(queued)
         reloadFromDb()
@@ -157,10 +203,8 @@ class DownloadRepository(
             .putString(AudioDownloadWorker.KEY_TRACK_ID, queued.id)
             .putString(AudioDownloadWorker.KEY_TITLE, queued.title)
             .putString(AudioDownloadWorker.KEY_REMOTE_URL, queued.remoteUrl)
-            .putString(AudioDownloadWorker.KEY_LOCAL_PATH, queued.localPath)
             .build()
 
-        // B21: setExpedited để Android 12+ không chặn tải khi chuyển sang nền
         val work = OneTimeWorkRequestBuilder<AudioDownloadWorker>()
             .setConstraints(constraints)
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -175,6 +219,87 @@ class DownloadRepository(
         )
     }
 
+    /**
+     * Lưu file tạm đã tải xong & xác thực hợp lệ vào đúng vị trí người dùng đã chọn:
+     *  - Music/VoUy (MediaStore / công khai)
+     *  - Thư mục tùy chọn SAF (Bộ nhớ trong / Thẻ nhớ SD)
+     *  - Bộ nhớ riêng ứng dụng (fallback an toàn)
+     */
+    fun persistCompletedFileToConfiguredStorage(stagedFile: File, trackId: String, title: String, remoteUrl: String): Pair<String, Long> {
+        val ext = resolveExtension(remoteUrl)
+        val mime = guessAudioMime(ext)
+        val safeTitle = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(90).ifEmpty { trackId }
+        val displayName = "$safeTitle.$ext"
+        val sizeBytes = stagedFile.length()
+
+        when (getStorageMode()) {
+            STORAGE_CUSTOM_SAF -> {
+                val treeUri = getCustomSafTreeUri()
+                if (treeUri != null) {
+                    val savedUri = runCatching {
+                        val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return@runCatching null
+                        treeDoc.findFile(displayName)?.delete()
+                        val newDoc = treeDoc.createFile(mime, safeTitle) ?: return@runCatching null
+                        context.contentResolver.openOutputStream(newDoc.uri)?.use { out ->
+                            stagedFile.inputStream().use { inp -> inp.copyTo(out) }
+                        } ?: return@runCatching null
+                        newDoc.uri.toString()
+                    }.getOrNull()
+                    if (savedUri != null) {
+                        runCatching { stagedFile.delete() }
+                        return Pair(savedUri, sizeBytes)
+                    }
+                }
+            }
+            STORAGE_PUBLIC_MUSIC -> {
+                val savedPathOrUri = runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val cv = ContentValues().apply {
+                            put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+                            put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VoUy")
+                            put(MediaStore.Audio.Media.IS_PENDING, 1)
+                        }
+                        val resolver = context.contentResolver
+                        val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv) ?: return@runCatching null
+                        resolver.openOutputStream(uri)?.use { out ->
+                            stagedFile.inputStream().use { inp -> inp.copyTo(out) }
+                        } ?: run {
+                            resolver.delete(uri, null, null)
+                            return@runCatching null
+                        }
+                        cv.clear()
+                        cv.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                        resolver.update(uri, cv, null, null)
+                        uri.toString()
+                    } else {
+                        val outDir = File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                            "VoUy"
+                        ).apply { mkdirs() }
+                        val dest = File(outDir, displayName)
+                        stagedFile.copyTo(dest, overwrite = true)
+                        dest.absolutePath
+                    }
+                }.getOrNull()
+                if (savedPathOrUri != null) {
+                    runCatching { stagedFile.delete() }
+                    return Pair(savedPathOrUri, sizeBytes)
+                }
+            }
+        }
+
+        // Fallback an toàn vào bộ nhớ riêng ứng dụng
+        val safeId = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val privateDest = File(audioStorageDir, "$safeId.$ext")
+        if (privateDest.exists()) privateDest.delete()
+        if (!stagedFile.renameTo(privateDest)) {
+            stagedFile.copyTo(privateDest, overwrite = true)
+            runCatching { stagedFile.delete() }
+        }
+        return Pair(privateDest.absolutePath, privateDest.length())
+    }
+
     fun updateDownloadProgress(trackId: String, status: String, progress: Int, sizeBytes: Long = -1L, localPath: String? = null) {
         db.updateProgress(trackId, status, progress, sizeBytes, localPath)
         reloadFromDb()
@@ -184,9 +309,21 @@ class DownloadRepository(
         WorkManager.getInstance(context).cancelUniqueWork("vouy_dl_$trackId")
         val existing = db.getTrack(trackId)
         if (existing != null && existing.localPath.isNotBlank()) {
-            runCatching { File(existing.localPath).delete() }
-            runCatching { File("${existing.localPath}.part").delete() }
+            if (existing.localPath.startsWith("content://")) {
+                val uri = Uri.parse(existing.localPath)
+                runCatching {
+                    val doc = DocumentFile.fromSingleUri(context, uri)
+                    if (doc != null && doc.exists()) doc.delete()
+                    else context.contentResolver.delete(uri, null, null)
+                }
+            } else {
+                runCatching { File(existing.localPath).delete() }
+                runCatching { File("${existing.localPath}.part").delete() }
+            }
         }
+        val safeId = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        runCatching { File(stagingDir, "$safeId.part").delete() }
+        runCatching { File(stagingDir, "$safeId.etag").delete() }
         db.deleteTrack(trackId)
         reloadFromDb()
     }
@@ -195,49 +332,51 @@ class DownloadRepository(
         return _tracks.value
             .filter { it.status == DownloadStatus.COMPLETED }
             .sumOf { t ->
-                val f = File(t.localPath)
-                if (f.exists()) f.length() else t.fileSizeBytes
+                if (t.fileSizeBytes > 0L) t.fileSizeBytes
+                else if (!t.localPath.startsWith("content://")) File(t.localPath).length()
+                else 0L
             }
     }
 
     fun exportToDeviceMusic(track: AudioTrack): Uri? {
-        val src = File(track.localPath)
-        if (!src.exists()) return null
+        if (track.localPath.isBlank()) return null
         val safeName = track.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { track.id }
-        val ext = src.extension.ifBlank { "mp3" }
+        val ext = resolveExtension(track.remoteUrl.ifBlank { track.localPath })
         val displayName = "$safeName.$ext"
-        val mime = when (ext.lowercase()) {
-            "m4a", "aac" -> "audio/mp4"
-            "wav" -> "audio/wav"
-            "ogg" -> "audio/ogg"
-            else -> "audio/mpeg"
-        }
+        val mime = guessAudioMime(ext)
 
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
-                    put(MediaStore.Audio.Media.MIME_TYPE, mime)
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VoUy")
-                    put(MediaStore.Audio.Media.IS_PENDING, 1)
-                }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv) ?: return null
-                resolver.openOutputStream(uri)?.use { out ->
-                    src.inputStream().use { input -> input.copyTo(out) }
-                }
-                cv.clear()
-                cv.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                resolver.update(uri, cv, null, null)
-                uri
+            val inputStream = if (track.localPath.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(track.localPath))
             } else {
-                val outDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                    "VoUy"
-                ).apply { mkdirs() }
-                val dest = File(outDir, displayName)
-                src.copyTo(dest, overwrite = true)
-                Uri.fromFile(dest)
+                val f = File(track.localPath)
+                if (f.exists()) f.inputStream() else null
+            } ?: return null
+
+            inputStream.use { input ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+                        put(MediaStore.Audio.Media.MIME_TYPE, mime)
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VoUy")
+                        put(MediaStore.Audio.Media.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cv) ?: return null
+                    resolver.openOutputStream(uri)?.use { out -> input.copyTo(out) }
+                    cv.clear()
+                    cv.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                    resolver.update(uri, cv, null, null)
+                    uri
+                } else {
+                    val outDir = File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                        "VoUy"
+                    ).apply { mkdirs() }
+                    val dest = File(outDir, displayName)
+                    dest.outputStream().use { out -> input.copyTo(out) }
+                    Uri.fromFile(dest)
+                }
             }
         }.getOrNull()
     }
@@ -248,13 +387,29 @@ class DownloadRepository(
         return arr.toString()
     }
 
-    private fun resolveTargetFile(trackId: String, remoteUrl: String): File {
-        val safeId = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val ext = Uri.parse(remoteUrl).lastPathSegment
+    private fun resolveExtension(urlOrPath: String): String {
+        return Uri.parse(urlOrPath).lastPathSegment
             ?.substringAfterLast('.', "")
             ?.lowercase()
             ?.takeIf { it in setOf("mp3", "m4a", "aac", "ogg", "wav", "flac") }
             ?: "mp3"
-        return File(audioStorageDir, "$safeId.$ext")
+    }
+
+    private fun guessAudioMime(ext: String): String = when (ext.lowercase()) {
+        "m4a", "aac" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "ogg" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        else -> "audio/mpeg"
+    }
+
+    companion object {
+        const val PREF_STORAGE_MODE = "dl_storage_mode"
+        const val PREF_SAF_URI = "dl_saf_tree_uri"
+        const val PREF_SAF_LABEL = "dl_saf_tree_label"
+
+        const val STORAGE_PUBLIC_MUSIC = "public_music"
+        const val STORAGE_APP_PRIVATE = "app_private"
+        const val STORAGE_CUSTOM_SAF = "custom_saf"
     }
 }

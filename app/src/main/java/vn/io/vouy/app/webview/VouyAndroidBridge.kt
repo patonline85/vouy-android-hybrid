@@ -10,9 +10,9 @@ import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.download.ChunkedBlobExporter
 
 /**
- * Cầu nối @JavascriptInterface bảo mật (v2.0):
- *  - B7: Fail-closed tuyệt đối (không bao giờ trả true khi null hoặc timeout).
- *  - B18: Chỉ kiểm tra origin 1 lần ở beginSaveFile, tăng tốc xuất file Media Studio gấp nhiều lần.
+ * Cầu nối @JavascriptInterface bảo mật (v2.1):
+ *  - Fail-closed origin check.
+ *  - Đầy đủ lệnh điều khiển Media3 2 chiều (play/toggle/pause/next/prev/stop/seek/sleep) từ Web.
  */
 class VouyAndroidBridge(
     private val webViewProvider: () -> WebView?,
@@ -26,6 +26,11 @@ class VouyAndroidBridge(
         fun onPlayAudioTrack(track: AudioTrack, playlist: List<AudioTrack>)
         fun onToggleAudioPlayback()
         fun onPauseAudioPlayback()
+        fun onNextAudioTrack()
+        fun onPrevAudioTrack()
+        fun onStopAudioPlayback()
+        fun onSeekAudioToSeconds(seconds: Double)
+        fun onSetAudioSleepMinutes(minutes: Int)
         fun onDownloadAudioTrack(track: AudioTrack)
         fun onRequestDownloadStates()
         fun onOpenDownloadsTab()
@@ -99,6 +104,36 @@ class VouyAndroidBridge(
     fun pauseAudioPlayback() {
         if (!isTrustedOrigin()) return
         callbacks.onPauseAudioPlayback()
+    }
+
+    @JavascriptInterface
+    fun nextAudioTrack() {
+        if (!isTrustedOrigin()) return
+        callbacks.onNextAudioTrack()
+    }
+
+    @JavascriptInterface
+    fun prevAudioTrack() {
+        if (!isTrustedOrigin()) return
+        callbacks.onPrevAudioTrack()
+    }
+
+    @JavascriptInterface
+    fun stopAudioPlayback() {
+        if (!isTrustedOrigin()) return
+        callbacks.onStopAudioPlayback()
+    }
+
+    @JavascriptInterface
+    fun seekAudioToSeconds(seconds: Double) {
+        if (!isTrustedOrigin()) return
+        callbacks.onSeekAudioToSeconds(seconds)
+    }
+
+    @JavascriptInterface
+    fun setAudioSleepMinutes(minutes: Int) {
+        if (!isTrustedOrigin()) return
+        callbacks.onSetAudioSleepMinutes(minutes)
     }
 
     @JavascriptInterface

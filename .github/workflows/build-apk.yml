@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Tên phiên bản (để trống sẽ tự đặt 2.0.<run_number>)"
+        description: "Tên phiên bản (để trống sẽ tự đặt 2.1.<run_number>)"
         required: false
         default: ""
       publish_release:
@@ -52,7 +52,7 @@ jobs:
           elif [[ "${{ github.ref_type }}" == "tag" ]]; then
             VER_NAME="${GITHUB_REF_NAME#v}"
           else
-            VER_NAME="2.0.${{ github.run_number }}"
+            VER_NAME="2.1.${{ github.run_number }}"
           fi
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
@@ -150,17 +150,14 @@ jobs:
         run: |
           TAG="v${{ steps.version.outputs.name }}"
           TITLE="Vô Úy Android ${TAG}"
-          NOTES="Bản nâng cấp toàn diện **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
+          NOTES="Bản nâng cấp lớn **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
 
-          ### Cải tiến nổi bật trong v2.0
-          - **Menu dưới gọn đẹp 56dp** (hết cộng trùng inset & dư khoảng trắng đáy Trang Chủ).
-          - **Splash & Logo Hoa Sen chuẩn 100% không bị cắt cánh** (bộ icon Adaptive + Monochrome Android 13+ + giữ Splash tới khi vẽ xong khung hình đầu).
-          - **Tải Pháp Thoại hoạt động 100%** trên cả Trang Chủ, trong tab Radio (\`?download=1\`) lẫn trực tiếp trên Mini Player.
-          - **Nghe Pháp Thoại thống nhất 1 trình phát duy nhất** qua Jetpack Media3 ExoPlayer (không hiện trùng 2 mini player, không phát chồng tiếng).
-          - **Tab Tu Học dạng Bottom Sheet mượt mà** mở chính xác Niệm Kinh, Lịch Âm và **Kinh Văn (\`k.vouy.io.vn\`)** có hàng đợi điều hướng chống nuốt thao tác.
-          - **Trung Tâm Quyền Vô Úy**: Thông báo, Vị trí GPS cho Thời tiết, Micro thu âm Studio, Bộ nhớ & Miễn tối ưu pin.
-          - **Đổi Sáng/Tối mượt không nháy, không tải lại WebView** + tự nạp Trang Chủ ngoại tuyến khi mạng lỗi/chập chờn.
-          - **Nhắc Lịch Âm LPĐSHV chuẩn giờ (19:00 & 06:00)** + chọn giờ nhắc Niệm Kinh hằng ngày."
+          ### Các lỗi đã khắc phục triệt để trong v2.1
+          - **Sửa lỗi nhảy Chế độ Tối -> Sáng khi bấm Trang Chủ**: Chặn \`android-bridge.js\` chạy nhầm trong iframe con/\`about:blank\`, giữ nguyên trạng thái đọc của Blog & Kinh Văn khi chuyển về Trang Chủ.
+          - **Sửa lỗi Pháp Thoại đã tải trước đó không phát được**: Tự reset mốc nghe khi đã gần hết bài, sửa lỗi nút Play ở \`STATE_ENDED/IDLE\`, xác thực \`If-Range\` ETag & \`Content-Type\` âm thanh khi tải, tự dự phòng phát trực tuyến + hộp thoại Tải lại nếu file cũ hỏng.
+          - **Hợp nhất 1 Trình Phát Pháp Thoại duy nhất (Jetpack Media3)** liền mạch giữa Trang Chủ, Radio, Blog và Thư Viện + thêm **Trình phát toàn màn hình (Full Player)** khi chạm thanh Mini Player (tua SeekBar, -15s/+15s, bài trước/sau, tốc độ, hẹn giờ, tải về).
+          - **Cấp quyền Bộ nhớ & Chọn Vị Trí Lưu Pháp Thoại**: Xin quyền âm thanh/bộ nhớ chuẩn Android 8–15+ (\`READ_MEDIA_AUDIO\` / \`READ_EXTERNAL_STORAGE\` / \`WRITE_EXTERNAL_STORAGE\`) và cho phép chọn nơi lưu: **\`Music/VoUy\` (Công khai)**, **Bộ nhớ riêng ứng dụng**, hoặc **Thư mục tùy chọn (Bộ nhớ trong / Thẻ nhớ SD)** ngay trong tab Thư Viện & Trung Tâm Quyền.
+          - **Tối ưu cử chỉ vuốt trái -> phải mở Sidebar**: Chỉ kích hoạt khi đã đăng nhập Web để tránh chạm nhầm khi đọc bài."
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${{ steps.apk.outputs.file }}" --clobber

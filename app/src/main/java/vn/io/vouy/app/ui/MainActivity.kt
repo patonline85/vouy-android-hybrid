@@ -38,6 +38,7 @@ import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -51,6 +52,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -68,9 +70,11 @@ import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.PlaybackUiState
 import vn.io.vouy.app.databinding.ActivityMainBinding
+import vn.io.vouy.app.databinding.DialogFullPlayerBinding
 import vn.io.vouy.app.databinding.DialogPermissionsBinding
 import vn.io.vouy.app.databinding.DialogPracticeSheetBinding
 import vn.io.vouy.app.download.ChunkedBlobExporter
+import vn.io.vouy.app.download.DownloadRepository
 import vn.io.vouy.app.media.AudioPlayerController
 import vn.io.vouy.app.notifications.LunarReminderScheduler
 import vn.io.vouy.app.notifications.VouyFirebaseMessagingService
@@ -117,6 +121,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var swipeStartX: Float = 0f
     private var swipeStartY: Float = 0f
     private var isTrackingLeftSwipe: Boolean = false
+    private var isLoggedInWeb: Boolean = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -180,10 +185,37 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         permissionsDialogRefresh?.invoke()
     }
 
-    private val legacyStoragePermissionLauncher = registerForActivityResult(
+    private val storagePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) {
+    ) { granted ->
         permissionsDialogRefresh?.invoke()
+        if (granted) {
+            Toast.makeText(this, "Đã cấp quyền Bộ nhớ & Âm thanh", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(
+                this,
+                "Chưa cấp quyền Bộ nhớ — bạn có thể bấm 'Cài đặt ứng dụng' để bật thủ công",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private val safFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri == null) return@registerForActivityResult
+        val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { contentResolver.takePersistableUriPermission(treeUri, takeFlags) }
+        val folderName = runCatching {
+            DocumentFile.fromTreeUri(this, treeUri)?.name
+        }.getOrNull().orEmpty().ifBlank {
+            treeUri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: "Thư mục đã chọn"
+        }
+        val label = "Thư mục: $folderName"
+        VouyApplication.instance.downloadRepository.setCustomSafFolder(treeUri, label)
+        renderFilteredDownloads()
+        permissionsDialogRefresh?.invoke()
+        Toast.makeText(this, "Đã chọn vị trí lưu mới: $label", Toast.LENGTH_LONG).show()
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -220,7 +252,19 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val app = VouyApplication.instance
         offlineInterceptor = OfflineMirrorInterceptor(this, app.snapshotStore)
         blobExporter = ChunkedBlobExporter(this)
-        audioController = AudioPlayerController(this)
+        audioController = AudioPlayerController(this) { trackId, title, wasLocalFile, fallbackAttempted ->
+            runOnUiThread {
+                if (fallbackAttempted) {
+                    Toast.makeText(
+                        this,
+                        "Tệp ngoại tuyến bị lỗi — đang tự phát trực tuyến: $title",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    showPlaybackErrorDialog(trackId, title, wasLocalFile)
+                }
+            }
+        }
         audioController.connect()
 
         setupEdgeToEdgeInsets()
@@ -248,12 +292,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.mainWebView.loadUrl(HOME_URL)
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
 
-        // A4: Hiển thị hộp thoại Cấp quyền gọn gàng lần đầu sử dụng
+        // A4 + Bug 4: Hiển thị hộp thoại Cấp quyền gọn gàng lần đầu sử dụng hoặc khi nâng cấp lên v2.1 chưa cấp quyền Bộ nhớ
         val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("permissions_onboarded_v2", false)) {
+        val needOnboard = !prefs.getBoolean("permissions_onboarded_v2", false) ||
+            (!prefs.getBoolean("permissions_onboarded_v21", false) && !isStoragePermissionGranted())
+        if (needOnboard) {
             mainHandler.postDelayed({
                 if (!isFinishing && !isDestroyed) {
-                    prefs.edit().putBoolean("permissions_onboarded_v2", true).apply()
+                    prefs.edit()
+                        .putBoolean("permissions_onboarded_v2", true)
+                        .putBoolean("permissions_onboarded_v21", true)
+                        .apply()
                     showPermissionsCenterDialog()
                 }
             }, 1200L)
@@ -280,10 +329,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (!isLibraryVisible && !isStudioFullscreen) {
+        // Bug 8 fix: Chỉ kích hoạt vuốt trái -> phải khi đã đăng nhập Web, tránh chạm nhầm khi cuộn nội dung hoặc đọc bài
+        if (isLoggedInWeb && !isLibraryVisible && !isStudioFullscreen) {
             val density = resources.displayMetrics.density
-            val edgeMin = 14f * density
-            val edgeMax = 88f * density
+            val edgeMin = 16f * density
+            val edgeMax = 56f * density
             val swipeMinDx = 64f * density
 
             when (ev.actionMasked) {
@@ -296,7 +346,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     if (isTrackingLeftSwipe) {
                         val dx = ev.rawX - swipeStartX
                         val dy = kotlin.math.abs(ev.rawY - swipeStartY)
-                        if (dx > swipeMinDx && dx > dy * 1.7f) {
+                        if (dx > swipeMinDx && dx > dy * 2.0f) {
                             binding.mainWebView.evaluateJavascript(
                                 "window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__ && window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__();",
                                 null
@@ -359,7 +409,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             cacheMode = WebSettings.LOAD_DEFAULT
             // B24: Chặn trộn nội dung HTTP không an toàn trên trang HTTPS
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            userAgentString = "$userAgentString VouyAndroidApp/2.0"
+            userAgentString = "$userAgentString VouyAndroidApp/2.1"
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -500,7 +550,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) {
-            legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             Toast.makeText(this, "Vui lòng cấp quyền lưu trữ rồi thử tải lại", Toast.LENGTH_SHORT).show()
             return
         }
@@ -639,11 +689,71 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runCatching { sheet.show() }
     }
 
-    // A4: Trung Tâm Quyền Vô Úy (Thông báo, Vị trí, Micro, Bộ nhớ, Miễn tối ưu pin)
+    private fun requiredStoragePermission(): String = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> Manifest.permission.READ_MEDIA_AUDIO
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> Manifest.permission.READ_EXTERNAL_STORAGE
+        else -> Manifest.permission.WRITE_EXTERNAL_STORAGE
+    }
+
+    private fun isStoragePermissionGranted(): Boolean =
+        ContextCompat.checkSelfPermission(this, requiredStoragePermission()) == PackageManager.PERMISSION_GRANTED
+
+    // Bug 4: Hộp thoại chọn vị trí lưu Pháp Thoại đã tải về (Music/VoUy, Bộ nhớ riêng, hoặc Thư mục tùy chọn SAF / Thẻ SD)
+    private fun showStorageLocationDialog() {
+        if (isFinishing || isDestroyed) return
+        val repo = VouyApplication.instance.downloadRepository
+        val options = arrayOf(
+            "Music/VoUy (Bộ nhớ công khai — Khuyên dùng)",
+            "Bộ nhớ riêng của ứng dụng (Ẩn khỏi trình nghe nhạc khác)",
+            "Chọn thư mục tùy ý (Bộ nhớ trong / Thẻ nhớ SD)..."
+        )
+        val currentIdx = when (repo.getStorageMode()) {
+            DownloadRepository.STORAGE_PUBLIC_MUSIC -> 0
+            DownloadRepository.STORAGE_APP_PRIVATE -> 1
+            DownloadRepository.STORAGE_CUSTOM_SAF -> 2
+            else -> 0
+        }
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Vị Trí Lưu Pháp Thoại Đã Tải")
+            .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                when (which) {
+                    0 -> {
+                        repo.setStorageMode(DownloadRepository.STORAGE_PUBLIC_MUSIC)
+                        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && !isStoragePermissionGranted()) {
+                            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                        renderFilteredDownloads()
+                        permissionsDialogRefresh?.invoke()
+                        dialog.dismiss()
+                        Toast.makeText(this, "Bài tải mới sẽ lưu vào thư mục Music/VoUy", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        repo.setStorageMode(DownloadRepository.STORAGE_APP_PRIVATE)
+                        renderFilteredDownloads()
+                        permissionsDialogRefresh?.invoke()
+                        dialog.dismiss()
+                        Toast.makeText(this, "Bài tải mới sẽ lưu vào bộ nhớ riêng ứng dụng", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        dialog.dismiss()
+                        runCatching {
+                            safFolderPickerLauncher.launch(null)
+                        }.onFailure {
+                            Toast.makeText(this, "Thiết bị không hỗ trợ trình chọn thư mục hệ thống", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    // A4 + Bug 4: Trung Tâm Quyền Vô Úy (Thông báo, Vị trí, Micro, Bộ nhớ & Thư mục lưu, Báo thức, Pin)
     private fun showPermissionsCenterDialog() {
         if (isFinishing || isDestroyed) return
         val dlgCtx = themedDialogContext()
         val dlgBinding = DialogPermissionsBinding.inflate(LayoutInflater.from(dlgCtx))
+        val repo = VouyApplication.instance.downloadRepository
 
         val isDark = isCurrentThemeDark
         val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
@@ -657,6 +767,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             dlgBinding.permRowLocation,
             dlgBinding.permRowMic,
             dlgBinding.permRowStorage,
+            dlgBinding.permRowStorageFolder,
             dlgBinding.permRowAlarm,
             dlgBinding.permRowBattery
         ).forEach { row ->
@@ -669,8 +780,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             val locGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
             val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            val storageGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
-                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            val storageGranted = isStoragePermissionGranted()
             val alarmGranted = LunarReminderScheduler.canUseExactAlarms(this)
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
             val batteryExempt = pm?.isIgnoringBatteryOptimizations(packageName) == true
@@ -678,12 +788,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             setPermText(dlgBinding.permRowNotification, "Thông báo (Radio nền, Tải file, Nhắc lịch)", notifGranted)
             setPermText(dlgBinding.permRowLocation, "Vị trí gần đúng (Thời tiết địa phương)", locGranted)
             setPermText(dlgBinding.permRowMic, "Micro thu âm (Phòng Thu Studio)", micGranted)
-            val storageLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                "Lưu trữ tệp (Tự động chuẩn Android 10+)"
+            val storageLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                "Bộ nhớ & Âm thanh (Đọc/Lưu tệp Pháp Thoại)"
             } else {
-                "Lưu trữ tệp (Pháp Thoại & Studio)"
+                "Bộ nhớ lưu trữ (Pháp Thoại & Studio)"
             }
             setPermText(dlgBinding.permRowStorage, storageLabel, storageGranted)
+            dlgBinding.permRowStorageFolder.text = "Vị trí lưu Pháp Thoại đã tải\n📂 ${repo.getStorageDisplayLabel()} — Chạm để đổi"
             setPermText(dlgBinding.permRowAlarm, "Báo thức chính xác (Nhắc Lịch Âm & Niệm Kinh đúng giờ)", alarmGranted)
             setPermText(dlgBinding.permRowBattery, "Chạy nền không bị tắt (Miễn tối ưu pin)", batteryExempt)
         }
@@ -705,11 +816,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
         dlgBinding.permRowStorage.setOnClickListener {
-            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-                legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (isStoragePermissionGranted()) {
+                Toast.makeText(this, "Đã cấp quyền Bộ nhớ & Âm thanh", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "Android 10+ tự động hỗ trợ lưu trữ an toàn không cần cấp quyền thủ công", Toast.LENGTH_SHORT).show()
+                storagePermissionLauncher.launch(requiredStoragePermission())
             }
+        }
+        dlgBinding.permRowStorageFolder.setOnClickListener {
+            showStorageLocationDialog()
         }
         dlgBinding.permRowAlarm.setOnClickListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -802,6 +916,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         downloadedAdapter = DownloadedTrackAdapter(
             onPlayClick = { track ->
+                if (track.status == DownloadStatus.FAILED) {
+                    showPlaybackErrorDialog(track.id, track.title, wasLocalFile = true)
+                    return@DownloadedTrackAdapter
+                }
                 val completed = getFilteredTracks().filter { it.status == DownloadStatus.COMPLETED }
                 val idx = completed.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                 if (audioController.state.value.trackId == track.id && audioController.state.value.hasTrack) {
@@ -815,6 +933,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         lib.rvDownloadedTracks.layoutManager = LinearLayoutManager(this)
         lib.rvDownloadedTracks.adapter = downloadedAdapter
+        lib.storageLocationBar.setOnClickListener { showStorageLocationDialog() }
 
         lib.etSearchDownloads.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -856,21 +975,22 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val popup = PopupMenu(themedDialogContext(), anchor)
         if (track.status == DownloadStatus.FAILED) popup.menu.add(0, 1, 0, "Thử tải lại")
         if (track.status == DownloadStatus.COMPLETED) {
-            popup.menu.add(0, 2, 1, "Lưu bản sao vào Music/VoUy")
-            popup.menu.add(0, 3, 2, "Chia sẻ tệp MP3")
+            popup.menu.add(0, 5, 0, "Tải lại tệp âm thanh")
+            popup.menu.add(0, 2, 1, "Xuất bản sao vào Music/VoUy")
+            popup.menu.add(0, 3, 2, "Chia sẻ tệp âm thanh")
         }
         popup.menu.add(0, 4, 3, "Xóa khỏi bộ nhớ máy")
 
         popup.setOnMenuItemClickListener { item ->
             val repo = VouyApplication.instance.downloadRepository
             when (item.itemId) {
-                1 -> {
-                    repo.enqueueDownload(track)
+                1, 5 -> {
+                    repo.enqueueDownload(track, forceRedownload = true)
                     Toast.makeText(this, "Đang tải lại: ${track.title}", Toast.LENGTH_SHORT).show()
                 }
                 2 -> {
                     val uri = repo.exportToDeviceMusic(track)
-                    Toast.makeText(this, if (uri != null) "Đã lưu vào Music/VoUy" else "Không thể xuất tệp lúc này", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, if (uri != null) "Đã xuất bản sao vào Music/VoUy" else "Không thể xuất tệp lúc này", Toast.LENGTH_SHORT).show()
                 }
                 3 -> shareLocalAudioFile(track)
                 4 -> {
@@ -892,13 +1012,21 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun shareLocalAudioFile(track: AudioTrack) {
-        val file = File(track.localPath)
-        if (!file.exists()) {
+        if (track.localPath.isBlank()) {
             Toast.makeText(this, "Không tìm thấy tệp âm thanh", Toast.LENGTH_SHORT).show()
             return
         }
         runCatching {
-            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            val uri = if (track.localPath.startsWith("content://")) {
+                Uri.parse(track.localPath)
+            } else {
+                val file = File(track.localPath)
+                if (!file.exists()) {
+                    Toast.makeText(this, "Không tìm thấy tệp âm thanh", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            }
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "audio/*"
                 putExtra(Intent.EXTRA_STREAM, uri)
@@ -1000,10 +1128,199 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
         }
         binding.miniPlayerCard.setOnClickListener {
-            if (!isLibraryVisible && audioController.state.value.isOfflineSource) {
+            showFullPlayerSheet()
+        }
+    }
+
+    // Bug 2 fix: Hộp thoại khi tệp ngoại tuyến cũ hỏng hoặc lỗi phát -> cho tải lại hoặc nghe trực tuyến ngay
+    private fun showPlaybackErrorDialog(trackId: String, title: String, wasLocalFile: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val repo = VouyApplication.instance.downloadRepository
+        val track = allTracksCache.find { it.id == trackId } ?: VouyApplication.instance.database.getTrack(trackId)
+
+        val message = if (wasLocalFile) {
+            "Tệp ngoại tuyến của bài \"$title\" bị hỏng hoặc không còn đọc được trong bộ nhớ.\n\nBạn muốn tải lại tệp mới hay phát trực tuyến?"
+        } else {
+            "Không thể phát bài \"$title\" lúc này. Vui lòng kiểm tra kết nối mạng hoặc thử tải lại."
+        }
+
+        val builder = MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Không thể phát Pháp Thoại")
+            .setMessage(message)
+            .setNegativeButton("Đóng", null)
+
+        if (track != null && track.remoteUrl.isNotBlank()) {
+            builder.setPositiveButton("Tải lại bài này") { _, _ ->
+                repo.enqueueDownload(track, forceRedownload = true)
+                Toast.makeText(this, "Đang tải lại: ${track.title}", Toast.LENGTH_SHORT).show()
+            }
+            if (offlineInterceptor.isNetworkAvailable()) {
+                builder.setNeutralButton("Nghe trực tuyến") { _, _ ->
+                    audioController.playPlaylist(listOf(track), 0, forceRemoteForId = track.id)
+                }
+            }
+        }
+        builder.show()
+    }
+
+    // Bug 3 fix: Trình phát Pháp Thoại toàn màn hình chuẩn Vô Úy đồng bộ 2 chiều với Trang Chủ, Radio, Blog & Thư Viện
+    private fun showFullPlayerSheet() {
+        if (isFinishing || isDestroyed) return
+        val initialState = audioController.state.value
+        if (!initialState.hasTrack) return
+
+        val themeRes = if (isCurrentThemeDark) R.style.Theme_Vouy_BottomSheet_Dark else R.style.Theme_Vouy_BottomSheet_Light
+        val sheet = BottomSheetDialog(this, themeRes)
+        val fb = DialogFullPlayerBinding.inflate(LayoutInflater.from(this))
+
+        val isDark = isCurrentThemeDark
+        val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
+        val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
+        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+
+        fb.fullPlayerRoot.setBackgroundColor(surfaceColor)
+        fb.fullPlayerHandle.backgroundTintList = ColorStateList.valueOf(dividerColor)
+        fb.tvFullBadge.setTextColor(clayColor)
+        fb.tvFullBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        fb.btnFullClose.imageTintList = ColorStateList.valueOf(mutedColor)
+        fb.cardFullArtwork.setCardBackgroundColor(paperColor)
+        fb.cardFullArtwork.strokeColor = dividerColor
+        fb.tvFullTitle.setTextColor(inkColor)
+        fb.tvFullCategory.setTextColor(mutedColor)
+        fb.tvFullCurrent.setTextColor(mutedColor)
+        fb.tvFullDuration.setTextColor(mutedColor)
+        fb.seekFullPlayer.progressTintList = ColorStateList.valueOf(clayColor)
+        fb.seekFullPlayer.thumbTintList = ColorStateList.valueOf(clayColor)
+
+        fb.btnFullPrev.imageTintList = ColorStateList.valueOf(inkColor)
+        fb.btnFullNext.imageTintList = ColorStateList.valueOf(inkColor)
+        fb.btnFullRew15.setTextColor(inkColor)
+        fb.btnFullRew15.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        fb.btnFullFwd15.setTextColor(inkColor)
+        fb.btnFullFwd15.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        fb.btnFullPlayPause.backgroundTintList = ColorStateList.valueOf(clayColor)
+        fb.btnFullPlayPause.imageTintList = ColorStateList.valueOf(onClayColor)
+
+        listOf(fb.btnFullSpeed, fb.btnFullTimer, fb.btnFullDownload, fb.btnFullOpenRadio).forEach { pill ->
+            pill.setTextColor(clayColor)
+            pill.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        }
+
+        var isUserSeeking = false
+        fb.seekFullPlayer.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val dur = audioController.state.value.durationMs
+                    if (dur > 0L) {
+                        val previewMs = (dur * progress.toLong()) / 1000L
+                        fb.tvFullCurrent.text = DownloadedTrackAdapter.formatClock(previewMs)
+                    }
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = true
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isUserSeeking = false
+                val dur = audioController.state.value.durationMs
+                if (dur > 0L && seekBar != null) {
+                    val targetMs = (dur * seekBar.progress.toLong()) / 1000L
+                    audioController.seekTo(targetMs)
+                }
+            }
+        })
+
+        fb.btnFullClose.setOnClickListener { sheet.dismiss() }
+        fb.btnFullPrev.setOnClickListener { audioController.seekPrev() }
+        fb.btnFullRew15.setOnClickListener { audioController.seekBy(-15_000L) }
+        fb.btnFullPlayPause.setOnClickListener { audioController.togglePlayPause() }
+        fb.btnFullFwd15.setOnClickListener { audioController.seekBy(15_000L) }
+        fb.btnFullNext.setOnClickListener { audioController.seekNext() }
+        fb.btnFullSpeed.setOnClickListener { showSpeedDialog() }
+        fb.btnFullTimer.setOnClickListener { showSleepTimerDialog() }
+        fb.btnFullOpenRadio.setOnClickListener {
+            sheet.dismiss()
+            if (offlineInterceptor.isNetworkAvailable()) {
+                binding.bottomNav.selectedItemId = R.id.nav_radio
+            } else {
                 binding.bottomNav.selectedItemId = R.id.nav_library
             }
         }
+        fb.btnFullDownload.setOnClickListener {
+            val st = audioController.state.value
+            val downloaded = allTracksCache.find { it.id == st.trackId }
+            if (st.isOfflineSource || downloaded?.status == DownloadStatus.COMPLETED) {
+                sheet.dismiss()
+                binding.bottomNav.selectedItemId = R.id.nav_library
+            } else {
+                val model = audioController.getCurrentTrackModel()
+                if (model != null && model.remoteUrl.isNotBlank()) {
+                    VouyApplication.instance.downloadRepository.enqueueDownload(model)
+                    Toast.makeText(this, "Đang tải: ${model.title}", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Không thể tải bài này lúc này", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        fun updateFullUi(st: PlaybackUiState) {
+            fb.tvFullBadge.text = if (st.isOfflineSource) "PHÁP THOẠI • NGOẠI TUYẾN" else "RADIO VÔ ÚY • TRỰC TUYẾN"
+            fb.tvFullTitle.text = st.title
+            fb.tvFullCategory.text = st.categoryName.ifBlank { "Radio Vô Úy" }
+            fb.btnFullPlayPause.setImageResource(if (st.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            fb.btnFullSpeed.text = "${speedFormatter.format(st.playbackSpeed)}x"
+            fb.btnFullTimer.text = if (st.sleepTimerRemainingMs > 0L) {
+                "⏱ ${(st.sleepTimerRemainingMs / 60_000L) + 1}p"
+            } else {
+                "Hẹn giờ"
+            }
+
+            val dlInfo = allTracksCache.find { it.id == st.trackId }
+            fb.btnFullDownload.text = when {
+                st.isOfflineSource || dlInfo?.status == DownloadStatus.COMPLETED -> "Đã tải ✓"
+                dlInfo?.status == DownloadStatus.DOWNLOADING -> "Đang tải ${dlInfo.progress}%"
+                dlInfo?.status == DownloadStatus.QUEUED -> "Chờ tải..."
+                else -> "Tải về"
+            }
+
+            fb.tvFullDuration.text = DownloadedTrackAdapter.formatClock(st.durationMs)
+            if (!isUserSeeking) {
+                fb.tvFullCurrent.text = DownloadedTrackAdapter.formatClock(st.currentPositionMs)
+                fb.seekFullPlayer.progress = if (st.durationMs > 0L) {
+                    ((st.currentPositionMs * 1000L) / st.durationMs).toInt().coerceIn(0, 1000)
+                } else 0
+            }
+        }
+
+        updateFullUi(initialState)
+        sheet.setContentView(fb.root)
+
+        val sheetJob = lifecycleScope.launch {
+            launch {
+                audioController.state.collect { st ->
+                    if (!st.hasTrack) {
+                        if (sheet.isShowing) sheet.dismiss()
+                        return@collect
+                    }
+                    updateFullUi(st)
+                }
+            }
+            launch {
+                VouyApplication.instance.downloadRepository.tracks.collect {
+                    val st = audioController.state.value
+                    if (st.hasTrack) updateFullUi(st)
+                }
+            }
+        }
+        sheet.setOnDismissListener { sheetJob.cancel() }
+        runCatching { sheet.show() }
     }
 
     private fun showSpeedDialog() {
@@ -1069,9 +1386,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun renderFilteredDownloads() {
         val lib = binding.libraryPanel
+        val repo = VouyApplication.instance.downloadRepository
         val completedCount = allTracksCache.count { it.status == DownloadStatus.COMPLETED }
-        val totalBytes = VouyApplication.instance.downloadRepository.getTotalStorageBytes()
+        val totalBytes = repo.getTotalStorageBytes()
         lib.tvLibraryStats.text = "$completedCount bài • ${DownloadedTrackAdapter.formatBytes(totalBytes)} • Nghe mọi lúc không cần mạng"
+        lib.tvStorageLocationLabel.text = "Lưu tại: ${repo.getStorageDisplayLabel()}"
 
         val filtered = getFilteredTracks()
         downloadedAdapter.submitList(filtered)
@@ -1315,6 +1634,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.etSearchDownloads.setHintTextColor(mutedColor)
         lib.etSearchDownloads.backgroundTintList = ColorStateList.valueOf(pillBgColor)
 
+        lib.storageLocationBar.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        lib.tvStorageLocationLabel.setTextColor(inkColor)
+        lib.tvStorageChangeBtn.setTextColor(clayColor)
+
         lib.tvEmptyTitle.setTextColor(inkColor)
         lib.tvEmptySub.setTextColor(mutedColor)
         lib.btnGoToRadio.backgroundTintList = ColorStateList.valueOf(clayColor)
@@ -1391,6 +1714,30 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runOnUiThread { audioController.pausePlayback() }
     }
 
+    override fun onNextAudioTrack() {
+        runOnUiThread { audioController.seekNext() }
+    }
+
+    override fun onPrevAudioTrack() {
+        runOnUiThread { audioController.seekPrev() }
+    }
+
+    override fun onStopAudioPlayback() {
+        runOnUiThread { audioController.stopPlayback() }
+    }
+
+    override fun onSeekAudioToSeconds(seconds: Double) {
+        runOnUiThread {
+            if (seconds.isFinite() && seconds >= 0.0) {
+                audioController.seekTo((seconds * 1000.0).toLong())
+            }
+        }
+    }
+
+    override fun onSetAudioSleepMinutes(minutes: Int) {
+        runOnUiThread { audioController.setSleepTimerMinutes(minutes.coerceAtLeast(0)) }
+    }
+
     override fun onDownloadAudioTrack(track: AudioTrack) {
         runOnUiThread {
             VouyApplication.instance.downloadRepository.enqueueDownload(track)
@@ -1447,7 +1794,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     override fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String) {
-        // Đã chuyển lối vào Phòng Hoằng Pháp & Công Cụ sang thao tác vuốt từ trái qua phải để mở Sidebar
+        runOnUiThread {
+            isLoggedInWeb = loggedIn
+        }
     }
 
     override fun onSyncLunarCalendarData(rawMarkdown: String) {

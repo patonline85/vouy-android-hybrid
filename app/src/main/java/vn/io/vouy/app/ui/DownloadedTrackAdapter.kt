@@ -94,7 +94,7 @@ class DownloadedTrackAdapter(
                     binding.pbTrackDownload.progress = 0
                 }
                 DownloadStatus.FAILED -> {
-                    metaParts.add("Tải lỗi — Chạm ⋮ để thử lại")
+                    metaParts.add("Tệp lỗi / thiếu — Chạm để tải lại hoặc nghe trực tuyến")
                     binding.pbTrackDownload.visibility = View.GONE
                 }
                 else -> {
@@ -110,10 +110,10 @@ class DownloadedTrackAdapter(
             binding.tvTrackMeta.text = metaParts.joinToString(" • ")
 
             binding.root.setOnClickListener {
-                if (isReady) onPlayClick(track)
+                if (isReady || track.status == DownloadStatus.FAILED) onPlayClick(track)
             }
             binding.btnTrackPlay.setOnClickListener {
-                if (isReady) onPlayClick(track)
+                if (isReady || track.status == DownloadStatus.FAILED) onPlayClick(track)
             }
             binding.btnTrackMore.setOnClickListener {
                 onMoreClick(it, track)

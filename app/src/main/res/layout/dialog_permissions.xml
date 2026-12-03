@@ -69,7 +69,18 @@
             android:layout_marginBottom="8dp"
             android:background="@drawable/bg_pill_soft"
             android:padding="12dp"
-            android:text="Lưu trữ tệp (Pháp Thoại &amp; Studio)"
+            android:text="Bộ nhớ &amp; Âm thanh (Đọc/Lưu Pháp Thoại ngoại tuyến)"
+            android:textColor="@color/vouy_light_ink"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/permRowStorageFolder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_pill_soft"
+            android:padding="12dp"
+            android:text="Thư mục lưu Pháp Thoại: Music/VoUy (Chạm để đổi)"
             android:textColor="@color/vouy_light_ink"
             android:textSize="13sp" />
 
