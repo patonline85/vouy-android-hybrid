@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: true
+      upload_r2:
+        description: "Tự động tải file APK lên Cloudflare R2 (dl.vouy.io.vn)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -152,6 +157,7 @@ jobs:
           cp "$APK_SRC" "dist/${APK_NAME}"
           cp "$AAB_SRC" "dist/${AAB_NAME}"
           ls -lh "dist/${APK_NAME}" "dist/${AAB_NAME}"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_file=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "aab_file=dist/${AAB_NAME}" >> "$GITHUB_OUTPUT"
 
@@ -188,3 +194,55 @@ jobs:
               --title "$TITLE" \
               --notes "$NOTES"
           fi
+
+      - name: Upload Direct APK to Cloudflare R2 (dl.vouy.io.vn)
+        if: (github.event_name != 'workflow_dispatch' && (github.ref_type == 'tag' || github.ref_name == 'main' || github.ref_name == 'master')) || (github.event_name == 'workflow_dispatch' && github.event.inputs.upload_r2 == 'true')
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          R2_ACCOUNT_ID="$(printf '%s' "$R2_ACCOUNT_ID" | tr -d '[:space:]')"
+          R2_ACCESS_KEY_ID="$(printf '%s' "$R2_ACCESS_KEY_ID" | tr -d '[:space:]')"
+          R2_SECRET_ACCESS_KEY="$(printf '%s' "$R2_SECRET_ACCESS_KEY" | tr -d '[:space:]')"
+          BUCKET="$(printf '%s' "${R2_BUCKET:-vouy-apk}" | tr -d '[:space:]')"
+          [[ -z "$BUCKET" ]] && BUCKET="vouy-apk"
+
+          if [[ -z "$R2_ACCESS_KEY_ID" || -z "$R2_SECRET_ACCESS_KEY" || -z "$R2_ACCOUNT_ID" ]]; then
+            echo "Cloudflare R2 secrets not configured (R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY) — skipping R2 upload."
+            exit 0
+          fi
+
+          ACCOUNT_CLEAN="${R2_ACCOUNT_ID#https://}"
+          ACCOUNT_CLEAN="${ACCOUNT_CLEAN#http://}"
+          ACCOUNT_CLEAN="${ACCOUNT_CLEAN%%/*}"
+          ACCOUNT_CLEAN="${ACCOUNT_CLEAN%.r2.cloudflarestorage.com}"
+          ENDPOINT="https://${ACCOUNT_CLEAN}.r2.cloudflarestorage.com"
+
+          APK_FILE="${{ steps.pkg.outputs.apk_file }}"
+          APK_NAME="${{ steps.pkg.outputs.apk_name }}"
+
+          echo "Uploading ${APK_NAME} to Cloudflare R2 bucket '${BUCKET}'..."
+          AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
+          AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
+          aws s3 cp "$APK_FILE" "s3://${BUCKET}/${APK_NAME}" \
+            --endpoint-url "$ENDPOINT" \
+            --content-type "application/vnd.android.package-archive" \
+            --no-progress
+
+          echo "Verifying uploaded object on R2..."
+          AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
+          AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
+          aws s3api head-object \
+            --bucket "$BUCKET" \
+            --key "$APK_NAME" \
+            --endpoint-url "$ENDPOINT" \
+            --query '{ContentType:ContentType,ContentLength:ContentLength,ETag:ETag}' \
+            --output table || true
+
+          echo "Uploaded successfully! Live URL: https://dl.vouy.io.vn/${APK_NAME}"
