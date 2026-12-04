@@ -7,6 +7,14 @@ on:
       - master
     tags:
       - "v*"
+    paths-ignore:
+      - "README.md"
+      - "LICENSE"
+      - "**.md"
+      - ".gitignore"
+      - "docs/**"
+      - "play-store-assets/**"
+      - ".github/**"
   workflow_dispatch:
     inputs:
       version_name:
@@ -14,23 +22,35 @@ on:
         required: false
         default: ""
       publish_release:
-        description: "Tự động đăng file APK lên GitHub Releases"
+        description: "Đăng file APK lên GitHub Releases (chỉ APK, không gồm AAB)"
         required: false
         type: boolean
         default: true
       upload_r2:
-        description: "Tự động tải file APK lên Cloudflare R2 (dl.vouy.io.vn)"
+        description: "Tải file APK lên Cloudflare R2 (dl.vouy.io.vn)"
+        required: false
+        type: boolean
+        default: true
+      build_play_aab:
+        description: "Đóng gói thêm Play AAB (lưu riêng trong Actions Artifacts)"
         required: false
         type: boolean
         default: true
 
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-and-test:
     name: Test & Build Signed Release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -47,21 +67,50 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Resolve version metadata
+      - name: Resolve version metadata & publish flags
         id: version
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          INPUT_PUBLISH_RELEASE: ${{ github.event.inputs.publish_release }}
+          INPUT_UPLOAD_R2: ${{ github.event.inputs.upload_r2 }}
+          INPUT_BUILD_PLAY_AAB: ${{ github.event.inputs.build_play_aab }}
         run: |
-          VER_CODE="$((100 + ${{ github.run_number }}))"
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "${{ github.event.inputs.version_name }}" ]]; then
-            VER_NAME="${{ github.event.inputs.version_name }}"
-          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
-            VER_NAME="${GITHUB_REF_NAME#v}"
+          VER_CODE="$((100 + RUN_NUMBER))"
+          RAW_VER="$(printf '%s' "$INPUT_VERSION_NAME" | tr -d '[:space:]')"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$RAW_VER" ]]; then
+            VER_NAME="${RAW_VER#v}"
+          elif [[ "$REF_TYPE" == "tag" ]]; then
+            VER_NAME="${REF_NAME#v}"
           else
-            VER_NAME="2.4.${{ github.run_number }}"
+            VER_NAME="2.4.${RUN_NUMBER}"
           fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            SHOULD_RELEASE="$([[ "$INPUT_PUBLISH_RELEASE" == "true" ]] && echo "true" || echo "false")"
+            SHOULD_R2="$([[ "$INPUT_UPLOAD_R2" == "true" ]] && echo "true" || echo "false")"
+            SHOULD_AAB="$([[ "$INPUT_BUILD_PLAY_AAB" == "true" ]] && echo "true" || echo "false")"
+          else
+            if [[ "$REF_TYPE" == "tag" || "$REF_NAME" == "main" || "$REF_NAME" == "master" ]]; then
+              SHOULD_RELEASE="true"
+              SHOULD_R2="true"
+            else
+              SHOULD_RELEASE="false"
+              SHOULD_R2="false"
+            fi
+            SHOULD_AAB="true"
+          fi
+
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
-          echo "Building Vô Úy Android v${VER_NAME} (versionCode=${VER_CODE})"
+          echo "should_publish_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "should_upload_r2=${SHOULD_R2}" >> "$GITHUB_OUTPUT"
+          echo "should_build_aab=${SHOULD_AAB}" >> "$GITHUB_OUTPUT"
+          echo "Building Vô Úy Android v${VER_NAME} (versionCode=${VER_CODE}) | release=${SHOULD_RELEASE} | r2=${SHOULD_R2} | playAab=${SHOULD_AAB}"
 
       - name: Configure Firebase google-services.json (if secret provided)
         shell: bash
@@ -70,7 +119,7 @@ jobs:
         run: |
           if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
             echo "Decoding google-services.json from GitHub Secrets..."
-            echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '[:space:]' | base64 -d > app/google-services.json
             python3 -c 'import json; d=json.load(open("app/google-services.json")); cs=d.get("client",[]); w=sorted({o["client_id"] for c in cs for o in (c.get("oauth_client",[]) + (c.get("services") or {}).get("appinvite_service",{}).get("other_platform_oauth_client",[])) if o.get("client_type")==3 and o.get("client_id")}); s=sorted({(o.get("android_info") or {}).get("certificate_hash","") for c in cs for o in c.get("oauth_client",[]) if o.get("client_type")==1 and (o.get("android_info") or {}).get("certificate_hash")}); print("Firebase Web Client IDs:", w or ["NONE"]); print("Firebase Android SHA-1 count:", len(s))'
           else
             echo "No GOOGLE_SERVICES_JSON secret configured — building cleanly without google-services plugin."
@@ -83,19 +132,30 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SHOULD_RELEASE: ${{ steps.version.outputs.should_publish_release }}
+          SHOULD_R2: ${{ steps.version.outputs.should_upload_r2 }}
         run: |
           KEYSTORE_PATH="${{ github.workspace }}/release.jks"
           if [[ -n "$KEYSTORE_BASE64" ]]; then
+            if [[ -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+              echo "ERROR: KEYSTORE_BASE64 is set but KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD is missing!" >&2
+              exit 1
+            fi
             echo "Using repository signing keystore from GitHub Secrets."
-            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+            # Xác minh keystore & mật khẩu hợp lệ trước khi chạy Gradle (fail-fast)
+            KEY_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS")"
+            echo "Public Certificate Fingerprints (for assetlinks.json & Firebase):"
+            printf '%s\n' "$KEY_INFO" | grep -E "SHA1:|SHA256:" || true
             echo "KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-            echo "Public Certificate Fingerprints (for assetlinks.json & Firebase):"
-            keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -E "SHA1:|SHA256:" || true
+          elif [[ "${{ github.repository }}" == "patonline85/vouy-android-hybrid" && ( "$SHOULD_RELEASE" == "true" || "$SHOULD_R2" == "true" ) ]]; then
+            echo "ERROR: KEYSTORE_BASE64 secret is missing on an official release build! Aborting to avoid publishing an APK with a mismatched signature." >&2
+            exit 1
           else
-            echo "Generating ephemeral release keystore for direct APK install."
+            echo "Generating ephemeral release keystore for non-production / fork APK build."
             PASS="vouyhybrid2026"
             keytool -genkeypair -v \
               -keystore "$KEYSTORE_PATH" \
@@ -120,12 +180,17 @@ jobs:
       - name: Build Signed Direct APK & Google Play AAB
         shell: bash
         run: |
-          gradle assembleDirectRelease bundlePlayRelease \
+          TASKS=("assembleDirectRelease")
+          if [[ "${{ steps.version.outputs.should_build_aab }}" == "true" ]]; then
+            TASKS+=("bundlePlayRelease")
+          fi
+          gradle "${TASKS[@]}" \
             -PAPP_VERSION_NAME="${{ steps.version.outputs.name }}" \
             -PAPP_VERSION_CODE="${{ steps.version.outputs.code }}" \
             --no-daemon --stacktrace
 
       - name: Verify Google Play Policy Compliance on Play AAB
+        if: steps.version.outputs.should_build_aab == 'true'
         shell: bash
         run: |
           PLAY_MANIFEST=$(find app/build/intermediates/merged_manifests/playRelease -name "AndroidManifest.xml" | head -n 1)
@@ -147,56 +212,72 @@ jobs:
         run: |
           mkdir -p dist
           APK_SRC=$(find app/build/outputs/apk/direct/release -name "*.apk" | head -n 1)
-          AAB_SRC=$(find app/build/outputs/bundle/playRelease -name "*.aab" | head -n 1)
-          if [[ -z "$APK_SRC" || -z "$AAB_SRC" ]]; then
-            echo "Release APK or Play AAB not found! APK=$APK_SRC AAB=$AAB_SRC" >&2
+          if [[ -z "$APK_SRC" ]]; then
+            echo "Release APK not found!" >&2
             exit 1
           fi
           APK_NAME="VoUy-Android-v${{ steps.version.outputs.name }}.apk"
-          AAB_NAME="VoUy-Android-Play-v${{ steps.version.outputs.name }}.aab"
           cp "$APK_SRC" "dist/${APK_NAME}"
-          cp "$AAB_SRC" "dist/${AAB_NAME}"
-          ls -lh "dist/${APK_NAME}" "dist/${AAB_NAME}"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_file=dist/${APK_NAME}" >> "$GITHUB_OUTPUT"
-          echo "aab_file=dist/${AAB_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK & Play AAB Artifacts
+          if [[ "${{ steps.version.outputs.should_build_aab }}" == "true" ]]; then
+            AAB_SRC=$(find app/build/outputs/bundle/playRelease -name "*.aab" | head -n 1)
+            if [[ -z "$AAB_SRC" ]]; then
+              echo "Play AAB not found!" >&2
+              exit 1
+            fi
+            AAB_NAME="VoUy-Android-Play-v${{ steps.version.outputs.name }}.aab"
+            cp "$AAB_SRC" "dist/${AAB_NAME}"
+            echo "aab_name=${AAB_NAME}" >> "$GITHUB_OUTPUT"
+            echo "aab_file=dist/${AAB_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+          ls -lh dist/
+
+      - name: Upload Direct APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VoUy-Android-v${{ steps.version.outputs.name }}-APK-and-Play-AAB
-          path: |
-            ${{ steps.pkg.outputs.apk_file }}
-            ${{ steps.pkg.outputs.aab_file }}
+          name: VoUy-Android-v${{ steps.version.outputs.name }}-Direct-APK
+          path: ${{ steps.pkg.outputs.apk_file }}
           retention-days: 30
 
-      - name: Publish APK & Play AAB to GitHub Releases
-        if: github.ref_type == 'tag' || github.ref_name == 'main' || github.ref_name == 'master' || github.event.inputs.publish_release == 'true'
+      - name: Upload Google Play AAB Artifact (separate from GitHub Releases)
+        if: steps.version.outputs.should_build_aab == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoUy-Android-v${{ steps.version.outputs.name }}-Play-AAB
+          path: ${{ steps.pkg.outputs.aab_file }}
+          retention-days: 30
+
+      - name: Publish Direct APK to GitHub Releases
+        if: steps.version.outputs.should_publish_release == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER_NAME: ${{ steps.version.outputs.name }}
+          APK_NAME: ${{ steps.pkg.outputs.apk_name }}
+          APK_FILE: ${{ steps.pkg.outputs.apk_file }}
         run: |
-          TAG="v${{ steps.version.outputs.name }}"
-          TITLE="Vô Úy Android ${TAG} (APK + Google Play AAB)"
-          NOTES="Bản phát hành chuẩn Google Play **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`).
-
-          ### Đóng gói song song 2 phiên bản
-          - **\`VoUy-Android-Play-v${{ steps.version.outputs.name }}.aab\` (Dành cho Google Play Console)**:
-            - Tuân thủ 100% chính sách Google Play Android 15 (targetSdk 35): gỡ sạch các quyền hạn chế (\`REQUEST_INSTALL_PACKAGES\`, \`READ_MEDIA_AUDIO\`, \`SCHEDULE_EXACT_ALARM\`).
-            - Tích hợp **Google Play In-App Updates API** chính chủ + liên kết Chính sách Quyền riêng tư & Xóa dữ liệu ngay trong Cài Đặt.
-          - **\`VoUy-Android-v${{ steps.version.outputs.name }}.apk\` (Dành cho cài trực tiếp & \`https://dl.vouy.io.vn/\`)**:
-            - Giữ trọn bộ tự động quét & cập nhật từ \`dl.vouy.io.vn\`, định vị Thời tiết đa nguồn GPS/Mạng/IP, đăng nhập Google 2 tầng và toàn bộ tính năng v2.3."
+          TAG="v${VER_NAME}"
+          TITLE="Vô Úy Android ${TAG}"
+          NOTES="$(printf '%s\n' \
+            "Bản cài đặt chính thức **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`)." \
+            "" \
+            "### Tải và cài đặt trực tiếp" \
+            "- **\`${APK_NAME}\`**: tải tệp APK ngay bên dưới hoặc tải trực tiếp từ [dl.vouy.io.vn](https://dl.vouy.io.vn/${APK_NAME})." \
+            "- Hỗ trợ tự động kiểm tra cập nhật, nghe Pháp Thoại chạy nền & ngoại tuyến, đồng bộ chế độ Sáng/Tối theo hệ thống và lưu tệp ứng dụng con vào bộ nhớ thiết bị.")"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${{ steps.pkg.outputs.apk_file }}" "${{ steps.pkg.outputs.aab_file }}" --clobber
+            gh release upload "$TAG" "$APK_FILE" --clobber
           else
-            gh release create "$TAG" "${{ steps.pkg.outputs.apk_file }}" "${{ steps.pkg.outputs.aab_file }}" \
+            gh release create "$TAG" "$APK_FILE" \
               --title "$TITLE" \
               --notes "$NOTES"
           fi
 
       - name: Upload Direct APK to Cloudflare R2 (dl.vouy.io.vn)
-        if: (github.event_name != 'workflow_dispatch' && (github.ref_type == 'tag' || github.ref_name == 'main' || github.ref_name == 'master')) || (github.event_name == 'workflow_dispatch' && github.event.inputs.upload_r2 == 'true')
+        if: steps.version.outputs.should_upload_r2 == 'true'
         shell: bash
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -246,3 +327,9 @@ jobs:
             --output table || true
 
           echo "Uploaded successfully! Live URL: https://dl.vouy.io.vn/${APK_NAME}"
+
+      - name: Clean up temporary sensitive files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${{ github.workspace }}/release.jks" app/google-services.json
