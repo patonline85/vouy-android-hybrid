@@ -1,13 +1,27 @@
+# Build & Release outputs
 *.apk
 *.aab
-*.jks
-*.keystore
-.gradle/
-.idea/
 build/
 app/build/
-local.properties
-app/google-services.json
 dist/
 captures/
+
+# Signing & Secrets (Quan trọng)
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+key.properties
+local.properties
+google-services.json
+*firebase-adminsdk*.json
+service-account*.json
+.env
+.env.*
+
+# Gradle & IDE
+.gradle/
+.idea/
 *.iml
+.DS_Store
