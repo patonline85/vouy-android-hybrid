@@ -51,6 +51,7 @@ class VouyAndroidBridge(
         fun onRequestClipboardReadAsync(): String
         fun onPollClipboardReadResult(reqId: String): String
         fun onWriteClipboardText(text: String): Boolean
+        fun onRememberPendingDownloadName(url: String, fileName: String)
     }
 
     private fun isTrustedOrigin(): Boolean {
@@ -291,5 +292,12 @@ class VouyAndroidBridge(
     fun writeClipboardText(text: String): Boolean {
         if (!isTrustedOrigin()) return false
         return callbacks.onWriteClipboardText(text)
+    }
+
+    @JavascriptInterface
+    fun rememberPendingDownloadName(url: String, fileName: String) {
+        if (!isTrustedOrigin()) return
+        if (url.isBlank() || fileName.isBlank()) return
+        callbacks.onRememberPendingDownloadName(url, fileName)
     }
 }

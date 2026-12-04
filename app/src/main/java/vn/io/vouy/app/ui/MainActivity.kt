@@ -90,6 +90,7 @@ import vn.io.vouy.app.databinding.DialogPracticeSheetBinding
 import vn.io.vouy.app.databinding.DialogSettingsBinding
 import vn.io.vouy.app.databinding.DialogUpdateProgressBinding
 import vn.io.vouy.app.download.ChunkedBlobExporter
+import vn.io.vouy.app.download.DownloadFileNameResolver
 import vn.io.vouy.app.download.DownloadRepository
 import vn.io.vouy.app.location.NativeLocationHelper
 import vn.io.vouy.app.media.AudioPlayerController
@@ -140,6 +141,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private val clipboardResults = ConcurrentHashMap<String, String>()
     private val pendingClipboardReqIds = mutableListOf<String>()
     private var isClipboardPromptVisible = false
+    private val pendingDownloadNameHints = ConcurrentHashMap<String, Pair<String, Long>>()
     private var isBridgeReady: Boolean = false
     private var isFirstPaintReady: Boolean = false
     private var splashStartMs: Long = 0L
@@ -701,8 +703,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         // A5 + B6: Bắt cả link tải Pháp Thoại CMS lẫn blob: URL từ bất kỳ thư viện Studio nào
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            val downloadHint = consumePendingDownloadName(url)
             if (url.startsWith("blob:") || url.startsWith("data:")) {
-                val guessedName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val guessedName = DownloadFileNameResolver.resolve(
+                    url = url,
+                    contentDisposition = contentDisposition,
+                    mimeType = mimeType,
+                    downloadAttrHint = downloadHint
+                )
                 val qUrl = org.json.JSONObject.quote(url)
                 val qName = org.json.JSONObject.quote(guessedName)
                 val qMime = org.json.JSONObject.quote(mimeType ?: "")
@@ -721,12 +729,23 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 return@setDownloadListener
             }
 
-            enqueueHttpDownload(url, userAgent, contentDisposition, mimeType)
+            enqueueHttpDownload(url, userAgent, contentDisposition, mimeType, downloadHint)
         }
     }
 
-    private fun enqueueHttpDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
-        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+    private fun enqueueHttpDownload(
+        url: String,
+        userAgent: String,
+        contentDisposition: String,
+        mimeType: String,
+        downloadAttrHint: String? = null
+    ) {
+        val fileName = DownloadFileNameResolver.resolve(
+            url = url,
+            contentDisposition = contentDisposition,
+            mimeType = mimeType,
+            downloadAttrHint = downloadAttrHint
+        )
         val cleanMime = mimeType.substringBefore(';').trim().lowercase()
         val storageMode = blobExporter.getStorageMode()
 
@@ -736,6 +755,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 var sessionId: String? = null
+                var finalDisplayName = fileName
                 val result = runCatching {
                     val client = OkHttpClient.Builder().followRedirects(true).build()
                     val reqBuilder = Request.Builder().url(url)
@@ -747,7 +767,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         val resolvedMime = cleanMime.ifBlank {
                             resp.header("Content-Type")?.substringBefore(';')?.trim().orEmpty()
                         }
-                        sessionId = blobExporter.begin(fileName, resolvedMime)
+                        val responseCd = resp.header("Content-Disposition")
+                        finalDisplayName = DownloadFileNameResolver.resolve(
+                            url = resp.request.url.toString(),
+                            contentDisposition = responseCd ?: contentDisposition,
+                            mimeType = resolvedMime,
+                            downloadAttrHint = downloadAttrHint
+                        )
+                        sessionId = blobExporter.begin(finalDisplayName, resolvedMime)
                             ?: error("Không thể mở thư mục lưu tệp")
                         val sid = sessionId!!
                         val buf = ByteArray(64 * 1024)
@@ -770,7 +797,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     if (result != null) {
                         onFileSavedToast(result.fileName, result.locationLabel)
                     } else {
-                        onFileExportError(fileName)
+                        onFileExportError(finalDisplayName)
                     }
                 }
             }
@@ -3209,6 +3236,30 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     override fun onWriteClipboardText(text: String): Boolean {
         return writeClipboardTextOnMainThread(text)
+    }
+
+    override fun onRememberPendingDownloadName(url: String, fileName: String) {
+        val now = System.currentTimeMillis()
+        val cleanName = fileName.trim()
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank() || cleanName.isBlank()) return
+        // Dọn các mục quá hạn > 45 giây
+        pendingDownloadNameHints.entries.removeIf { now - it.value.second > 45_000L }
+        pendingDownloadNameHints[cleanUrl] = Pair(cleanName, now)
+        val noQuery = cleanUrl.substringBefore('?')
+        if (noQuery != cleanUrl) {
+            pendingDownloadNameHints[noQuery] = Pair(cleanName, now)
+        }
+    }
+
+    private fun consumePendingDownloadName(url: String): String? {
+        val now = System.currentTimeMillis()
+        val direct = pendingDownloadNameHints.remove(url)
+            ?: pendingDownloadNameHints.remove(url.substringBefore('?'))
+        if (direct != null && now - direct.second <= 45_000L) {
+            return direct.first
+        }
+        return null
     }
 
     private fun escapeJs(s: String): String =

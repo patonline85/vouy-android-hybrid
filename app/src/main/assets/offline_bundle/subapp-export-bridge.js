@@ -146,8 +146,9 @@
         try {
             if (!anchor) return false;
             const href = anchor.getAttribute?.('href') || anchor.href || '';
+            const resolvedHref = anchor.href || href;
             const hasDownload = anchor.hasAttribute?.('download') || Boolean(anchor.download);
-            const dlName = anchor.getAttribute?.('download') || anchor.download || '';
+            const dlName = (anchor.getAttribute?.('download') || anchor.download || '').trim();
             if (href.startsWith('blob:') && (hasDownload || !anchor.isConnected)) {
                 exportUrlToNative(href, dlName, '');
                 return true;
@@ -155,6 +156,11 @@
             if (href.startsWith('data:') && hasDownload) {
                 exportUrlToNative(href, dlName, '');
                 return true;
+            }
+            // Với link tải HTTP/HTTPS có gắn thuộc tính download="Tên file.mp4", gửi gợi ý tên file thật sang Native
+            // để kể cả khi server không gửi Content-Disposition vẫn giữ đúng tên tệp tiếng Việt!
+            if (hasDownload && dlName && /^https?:\/\//i.test(resolvedHref) && typeof native.rememberPendingDownloadName === 'function') {
+                try { native.rememberPendingDownloadName(resolvedHref, dlName); } catch (_e) {}
             }
         } catch (_e) {}
         return false;
