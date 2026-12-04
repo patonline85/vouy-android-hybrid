@@ -41,7 +41,9 @@ class VouyAndroidBridge(
         fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String)
         fun onSyncLunarCalendarData(rawMarkdown: String)
         fun onRequestCurrentLocation()
-        fun onFileSavedToast(fileName: String)
+        fun onFileExportStarted(fileName: String)
+        fun onFileSavedToast(fileName: String, locationLabel: String)
+        fun onFileExportError(fileName: String)
         fun onRequestGoogleSignIn(target: String)
         fun onRequestGoogleSignOut()
     }
@@ -206,6 +208,18 @@ class VouyAndroidBridge(
     }
 
     @JavascriptInterface
+    fun onFileExportStarted(fileName: String) {
+        if (!isTrustedOrigin()) return
+        callbacks.onFileExportStarted(fileName)
+    }
+
+    @JavascriptInterface
+    fun onFileExportError(fileName: String) {
+        if (!isTrustedOrigin()) return
+        callbacks.onFileExportError(fileName)
+    }
+
+    @JavascriptInterface
     fun beginSaveFile(fileName: String, mimeType: String, totalBytes: Long): String {
         if (!isTrustedOrigin()) return ""
         return blobExporter.begin(fileName, mimeType) ?: ""
@@ -221,7 +235,7 @@ class VouyAndroidBridge(
     fun commitSaveFile(sessionId: String): Boolean {
         if (sessionId.isBlank()) return false
         val result = blobExporter.commit(sessionId) ?: return false
-        callbacks.onFileSavedToast(result.first)
+        callbacks.onFileSavedToast(result.fileName, result.locationLabel)
         return true
     }
 

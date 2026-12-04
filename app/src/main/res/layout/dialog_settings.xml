@@ -691,7 +691,7 @@
                             android:layout_width="36dp"
                             android:layout_height="36dp"
                             android:background="@drawable/bg_icon_badge"
-                            android:contentDescription="Thư mục lưu"
+                            android:contentDescription="Thư mục lưu Pháp Thoại"
                             android:padding="8dp"
                             android:src="@drawable/ic_folder"
                             app:tint="@color/vouy_light_clay" />
@@ -730,6 +730,75 @@
                             android:layout_width="18dp"
                             android:layout_height="18dp"
                             android:contentDescription="Đổi thư mục"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+
+                    <View
+                        android:id="@+id/divStorage2"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 3.3 Vị trí lưu tệp ứng dụng con (Cắt nhạc, Tạo video, Tạo ảnh, Studio...) -->
+                    <LinearLayout
+                        android:id="@+id/rowStudioStorageFolder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivStudioStorageFolder"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Thư mục lưu tệp ứng dụng con"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_download"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvStudioStorageTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Vị trí lưu tệp ứng dụng con"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvStudioStorageSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Công khai (Music / Movies / Pictures / Download)"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/ivStudioStorageChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:contentDescription="Đổi thư mục ứng dụng con"
                             android:src="@drawable/ic_chevron_right"
                             app:tint="@color/vouy_light_ink_muted" />
                     </LinearLayout>

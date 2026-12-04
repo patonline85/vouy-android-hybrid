@@ -68,8 +68,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import vn.io.vouy.app.BuildConfig
 import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
@@ -251,7 +255,24 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         VouyApplication.instance.downloadRepository.setCustomSafFolder(treeUri, label)
         renderFilteredDownloads()
         refreshActiveSheets()
-        Toast.makeText(this, "Đã chọn vị trí lưu mới: $label", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Đã chọn vị trí lưu Pháp Thoại mới: $label", Toast.LENGTH_LONG).show()
+    }
+
+    private val studioSafFolderPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri == null) return@registerForActivityResult
+        val takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { contentResolver.takePersistableUriPermission(treeUri, takeFlags) }
+        val folderName = runCatching {
+            DocumentFile.fromTreeUri(this, treeUri)?.name
+        }.getOrNull().orEmpty().ifBlank {
+            treeUri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/') ?: "Thư mục đã chọn"
+        }
+        val label = "Thư mục: $folderName"
+        blobExporter.setCustomSafFolder(treeUri, label)
+        refreshActiveSheets()
+        Toast.makeText(this, "Đã chọn vị trí lưu tệp ứng dụng con: $label", Toast.LENGTH_LONG).show()
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -542,7 +563,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         )
         wv.addJavascriptInterface(bridge, "VouyNative")
 
-        // B13: Tự động tiêm bridge cho tên miền vouy.io.vn nếu server chưa kịp nhúng thẻ script
+        // B13: Tự động tiêm bridge cho tên miền vouy.io.vn & cầu nối xuất tệp cho TẤT CẢ ứng dụng con (*.vouy.io.vn + iframe lồng)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             val bridgeScript = runCatching {
                 assets.open("offline_bundle/android-bridge.js").bufferedReader().use { it.readText() }
@@ -552,6 +573,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     wv,
                     bridgeScript,
                     setOf("https://vouy.io.vn")
+                )
+            }
+            val subappExportScript = runCatching {
+                assets.open("offline_bundle/subapp-export-bridge.js").bufferedReader().use { it.readText() }
+            }.getOrNull()
+            if (!subappExportScript.isNullOrBlank()) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    wv,
+                    subappExportScript,
+                    setOf("https://vouy.io.vn", "https://*.vouy.io.vn")
                 )
             }
         }
@@ -670,6 +701,57 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun enqueueHttpDownload(url: String, userAgent: String, contentDisposition: String, mimeType: String) {
+        val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+        val cleanMime = mimeType.substringBefore(';').trim().lowercase()
+        val storageMode = blobExporter.getStorageMode()
+
+        // Nếu người dùng chọn Thư mục tùy chọn (SAF / Thẻ SD) hoặc Bộ nhớ riêng -> tải stream thẳng vào đúng vị trí đã cấu hình
+        if (storageMode == ChunkedBlobExporter.MODE_CUSTOM_SAF || storageMode == ChunkedBlobExporter.MODE_APP_PRIVATE) {
+            Toast.makeText(this, "Đang tải tệp: $fileName...", Toast.LENGTH_SHORT).show()
+            val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
+            lifecycleScope.launch(Dispatchers.IO) {
+                var sessionId: String? = null
+                val result = runCatching {
+                    val client = OkHttpClient.Builder().followRedirects(true).build()
+                    val reqBuilder = Request.Builder().url(url)
+                    if (userAgent.isNotBlank()) reqBuilder.header("User-Agent", userAgent)
+                    if (cookie.isNotBlank()) reqBuilder.header("Cookie", cookie)
+                    client.newCall(reqBuilder.build()).execute().use { resp ->
+                        if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                        val body = resp.body ?: error("Empty body")
+                        val resolvedMime = cleanMime.ifBlank {
+                            resp.header("Content-Type")?.substringBefore(';')?.trim().orEmpty()
+                        }
+                        sessionId = blobExporter.begin(fileName, resolvedMime)
+                            ?: error("Không thể mở thư mục lưu tệp")
+                        val sid = sessionId!!
+                        val buf = ByteArray(64 * 1024)
+                        body.byteStream().use { input ->
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                if (!blobExporter.writeRawBytes(sid, buf, read)) {
+                                    error("Lỗi ghi dữ liệu vào bộ nhớ")
+                                }
+                            }
+                        }
+                        blobExporter.commit(sid) ?: error("Lỗi hoàn tất lưu tệp")
+                    }
+                }.onFailure {
+                    sessionId?.let { blobExporter.cancel(it) }
+                }.getOrNull()
+
+                withContext(Dispatchers.Main) {
+                    if (result != null) {
+                        onFileSavedToast(result.fileName, result.locationLabel)
+                    } else {
+                        onFileExportError(fileName)
+                    }
+                }
+            }
+            return
+        }
+
         if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -678,21 +760,30 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             return
         }
         runCatching {
-            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val publicDir = if (storageMode == ChunkedBlobExporter.MODE_PUBLIC_DOWNLOADS) {
+                Environment.DIRECTORY_DOWNLOADS
+            } else {
+                when {
+                    cleanMime.startsWith("audio/") -> Environment.DIRECTORY_MUSIC
+                    cleanMime.startsWith("video/") -> Environment.DIRECTORY_MOVIES
+                    cleanMime.startsWith("image/") -> Environment.DIRECTORY_PICTURES
+                    else -> Environment.DIRECTORY_DOWNLOADS
+                }
+            }
             val req = DownloadManager.Request(Uri.parse(url)).apply {
                 setTitle(fileName)
-                setDescription("Đang tải tệp từ Vô Úy Blog")
-                setMimeType(mimeType)
+                setDescription("Lưu vào $publicDir/VoUy")
+                if (cleanMime.isNotBlank()) setMimeType(cleanMime)
                 addRequestHeader("User-Agent", userAgent)
                 CookieManager.getInstance().getCookie(url)?.let { cookie ->
                     addRequestHeader("Cookie", cookie)
                 }
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "VoUy/$fileName")
+                setDestinationInExternalPublicDir(publicDir, "VoUy/$fileName")
             }
             val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             dm.enqueue(req)
-            Toast.makeText(this, "Đang tải xuống: $fileName", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Đang tải $fileName vào $publicDir/VoUy", Toast.LENGTH_LONG).show()
         }.onFailure {
             Toast.makeText(this, "Không thể tải tệp lúc này", Toast.LENGTH_SHORT).show()
         }
@@ -875,6 +966,68 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             .show()
     }
 
+    // Hộp thoại chọn vị trí lưu tệp xuất ra từ các ứng dụng con (Cắt nhạc, Tạo video, Tạo ảnh, Studio, PDF...)
+    private fun showStudioStorageLocationDialog() {
+        if (isFinishing || isDestroyed) return
+        val options = arrayOf(
+            "Tự phân loại công khai (Music / Movies / Pictures / Download) — Khuyên dùng",
+            "Gom chung vào Download/VoUy (Công khai, dễ tìm tại 1 thư mục)",
+            "Chọn thư mục tùy ý (Bộ nhớ trong / Thẻ nhớ SD)...",
+            "Bộ nhớ riêng của ứng dụng (Ẩn khỏi thư viện máy)"
+        )
+        val currentIdx = when (blobExporter.getStorageMode()) {
+            ChunkedBlobExporter.MODE_PUBLIC_AUTO -> 0
+            ChunkedBlobExporter.MODE_PUBLIC_DOWNLOADS -> 1
+            ChunkedBlobExporter.MODE_CUSTOM_SAF -> 2
+            ChunkedBlobExporter.MODE_APP_PRIVATE -> 3
+            else -> 0
+        }
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Vị Trí Lưu Tệp Ứng Dụng Con")
+            .setSingleChoiceItems(options, currentIdx) { dialog, which ->
+                when (which) {
+                    0 -> {
+                        blobExporter.setStorageMode(ChunkedBlobExporter.MODE_PUBLIC_AUTO)
+                        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && !isStoragePermissionGranted()) {
+                            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                        refreshActiveSheets()
+                        dialog.dismiss()
+                        Toast.makeText(
+                            this,
+                            "Tệp xuất ra sẽ tự lưu công khai vào Music / Movies / Pictures / Download/VoUy",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    1 -> {
+                        blobExporter.setStorageMode(ChunkedBlobExporter.MODE_PUBLIC_DOWNLOADS)
+                        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && !isStoragePermissionGranted()) {
+                            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                        refreshActiveSheets()
+                        dialog.dismiss()
+                        Toast.makeText(this, "Mọi tệp xuất ra sẽ lưu chung tại Download/VoUy", Toast.LENGTH_LONG).show()
+                    }
+                    2 -> {
+                        dialog.dismiss()
+                        runCatching {
+                            studioSafFolderPickerLauncher.launch(null)
+                        }.onFailure {
+                            Toast.makeText(this, "Thiết bị không hỗ trợ trình chọn thư mục hệ thống", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    3 -> {
+                        blobExporter.setStorageMode(ChunkedBlobExporter.MODE_APP_PRIVATE)
+                        refreshActiveSheets()
+                        dialog.dismiss()
+                        Toast.makeText(this, "Tệp xuất ra sẽ lưu vào bộ nhớ riêng ứng dụng", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
     private fun refreshActiveSheets() {
         permissionsDialogRefresh?.invoke()
         settingsSheetRefresh?.invoke()
@@ -973,27 +1126,34 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             pb.cardPermList.setCardBackgroundColor(surfaceColor)
             pb.cardPermList.strokeColor = dividerColor
 
-            listOf(pb.divPerm1, pb.divPerm2, pb.divPerm3, pb.divPerm4, pb.divPermAlarm, pb.divPerm5).forEach {
+            listOf(
+                pb.divPerm1, pb.divPerm2, pb.divPerm3, pb.divPerm4,
+                pb.divPermStudioFolder, pb.divPermAlarm, pb.divPerm5
+            ).forEach {
                 it.setBackgroundColor(dividerColor)
             }
             listOf(
                 pb.ivPermNotif, pb.ivPermLocation, pb.ivPermMic,
-                pb.ivPermStorage, pb.ivPermFolder, pb.ivPermAlarm, pb.ivPermBattery
+                pb.ivPermStorage, pb.ivPermFolder, pb.ivPermStudioFolder, pb.ivPermAlarm, pb.ivPermBattery
             ).forEach { iv ->
                 iv.imageTintList = ColorStateList.valueOf(clayColor)
                 iv.backgroundTintList = ColorStateList.valueOf(pillBgColor)
             }
             listOf(
                 pb.tvPermNotifTitle, pb.tvPermLocationTitle, pb.tvPermMicTitle,
-                pb.tvPermStorageTitle, pb.tvPermFolderTitle, pb.tvPermAlarmTitle, pb.tvPermBatteryTitle
+                pb.tvPermStorageTitle, pb.tvPermFolderTitle, pb.tvPermStudioFolderTitle,
+                pb.tvPermAlarmTitle, pb.tvPermBatteryTitle
             ).forEach { it.setTextColor(inkColor) }
             listOf(
                 pb.tvPermNotifSub, pb.tvPermLocationSub, pb.tvPermMicSub,
-                pb.tvPermStorageSub, pb.tvPermFolderSub, pb.tvPermAlarmSub, pb.tvPermBatterySub
+                pb.tvPermStorageSub, pb.tvPermFolderSub, pb.tvPermStudioFolderSub,
+                pb.tvPermAlarmSub, pb.tvPermBatterySub
             ).forEach { it.setTextColor(mutedColor) }
 
-            pb.badgePermFolder.setTextColor(clayColor)
-            pb.badgePermFolder.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            listOf(pb.badgePermFolder, pb.badgePermStudioFolder).forEach { badge ->
+                badge.setTextColor(clayColor)
+                badge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+            }
 
             pb.btnPermSystemSettings.setTextColor(clayColor)
             pb.btnPermSystemSettings.strokeColor = ColorStateList.valueOf(dividerColor)
@@ -1027,6 +1187,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
             stylePermBadge(pb.badgePermStorage, storageGranted, isDark)
             pb.tvPermFolderSub.text = repo.getStorageDisplayLabel()
+            pb.tvPermStudioFolderSub.text = blobExporter.getStorageDisplayLabel()
 
             if (BuildConfig.IS_PLAY_STORE) {
                 pb.divPermAlarm.visibility = View.GONE
@@ -1072,6 +1233,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         pb.permRowStorageFolder.setOnClickListener {
             showStorageLocationDialog()
+        }
+        pb.permRowStudioFolder.setOnClickListener {
+            showStudioStorageLocationDialog()
         }
         pb.permRowAlarm.setOnClickListener {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1308,13 +1472,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
             listOf(
                 sb.divNotif1, sb.divNotif2, sb.divNotif3, sb.divNotif4,
-                sb.divStorage1, sb.divApp1, sb.divApp2
+                sb.divStorage1, sb.divStorage2, sb.divApp1, sb.divApp2
             ).forEach { it.setBackgroundColor(dividerColor) }
 
             listOf(
                 sb.ivThemeIcon, sb.ivRemindLunar, sb.ivRemindChant, sb.ivPushRadio,
                 sb.ivPushBlog, sb.ivTestNotif, sb.ivWifiOnly, sb.ivStorageFolder,
-                sb.ivCheckUpdate, sb.ivPermissions, sb.ivPrivacy
+                sb.ivStudioStorageFolder, sb.ivCheckUpdate, sb.ivPermissions, sb.ivPrivacy
             ).forEach { iv ->
                 iv.imageTintList = ColorStateList.valueOf(clayColor)
                 iv.backgroundTintList = ColorStateList.valueOf(pillBgColor)
@@ -1323,20 +1487,20 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             listOf(
                 sb.tvThemeTitle, sb.tvRemindLunarTitle, sb.tvRemindChantTitle,
                 sb.tvPushRadioTitle, sb.tvPushBlogTitle, sb.tvTestNotifTitle,
-                sb.tvWifiOnlyTitle, sb.tvStorageFolderTitle, sb.tvCheckUpdateTitle,
-                sb.tvPermissionsTitle, sb.tvPrivacyTitle
+                sb.tvWifiOnlyTitle, sb.tvStorageFolderTitle, sb.tvStudioStorageTitle,
+                sb.tvCheckUpdateTitle, sb.tvPermissionsTitle, sb.tvPrivacyTitle
             ).forEach { it.setTextColor(inkColor) }
 
             listOf(
                 sb.tvThemeSub, sb.tvRemindLunarSub, sb.tvRemindChantSub,
                 sb.tvChantTimeLabel, sb.tvPushRadioSub, sb.tvPushBlogSub,
                 sb.tvTestNotifSub, sb.tvWifiOnlySub, sb.tvStorageFolderSub,
-                sb.tvCheckUpdateSub, sb.tvPermissionsSub, sb.tvPrivacySub
+                sb.tvStudioStorageSub, sb.tvCheckUpdateSub, sb.tvPermissionsSub, sb.tvPrivacySub
             ).forEach { it.setTextColor(mutedColor) }
 
             listOf(
                 sb.ivChantTimeChevron, sb.ivTestNotifChevron, sb.ivStorageChevron,
-                sb.ivUpdateChevron, sb.ivPermChevron, sb.ivPrivacyChevron
+                sb.ivStudioStorageChevron, sb.ivUpdateChevron, sb.ivPermChevron, sb.ivPrivacyChevron
             ).forEach { it.imageTintList = ColorStateList.valueOf(mutedColor) }
 
             listOf(
@@ -1382,6 +1546,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             sb.tvChantTimeBadge.text = timeLabel
             sb.rowChantTime.alpha = if (remindChant) 1.0f else 0.65f
             sb.tvStorageFolderSub.text = repo.getStorageDisplayLabel()
+            sb.tvStudioStorageSub.text = blobExporter.getStorageDisplayLabel()
 
             val knownUpdate = latestAvailableUpdate
             val hasNewUpdate = !BuildConfig.IS_PLAY_STORE &&
@@ -1519,6 +1684,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         sb.rowStorageFolder.setOnClickListener {
             showStorageLocationDialog()
+        }
+
+        sb.rowStudioStorageFolder.setOnClickListener {
+            showStudioStorageLocationDialog()
         }
 
         // Ứng dụng & Quyền riêng tư
@@ -2695,9 +2864,35 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
     }
 
-    override fun onFileSavedToast(fileName: String) {
+    override fun onFileExportStarted(fileName: String) {
         runOnUiThread {
-            Toast.makeText(this, "Đã lưu thành công: $fileName", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Đang lưu tệp: $fileName...", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onFileSavedToast(fileName: String, locationLabel: String) {
+        runOnUiThread {
+            showCenterGestureHud(
+                iconRes = R.drawable.ic_download,
+                title = "Đã lưu vào $locationLabel",
+                subtitle = fileName
+            )
+            Toast.makeText(this, "Đã lưu $fileName vào $locationLabel", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onFileExportError(fileName: String) {
+        runOnUiThread {
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P && !isStoragePermissionGranted()) {
+                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                Toast.makeText(this, "Vui lòng cấp quyền bộ nhớ rồi xuất lại tệp $fileName", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Không thể lưu $fileName — hãy kiểm tra mục Vị trí lưu tệp ứng dụng con trong Cài Đặt",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
