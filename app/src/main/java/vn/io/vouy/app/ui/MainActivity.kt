@@ -27,10 +27,12 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -44,6 +46,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
@@ -121,7 +124,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var currentFilterCategory: String = FILTER_ALL
     private var currentSearchQuery: String = ""
     private var isLibraryVisible: Boolean = false
-    private var isStudioFullscreen: Boolean = false
+    private var isBottomMenuHidden: Boolean = false
     private var isCurrentThemeDark: Boolean = false
     private var isBridgeReady: Boolean = false
     private var isFirstPaintReady: Boolean = false
@@ -132,9 +135,20 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var networkCallbackRegistered: Boolean = false
     private var permissionsDialogRefresh: (() -> Unit)? = null
     private var settingsSheetRefresh: (() -> Unit)? = null
+    private var statusBarTopInsetPx: Int = 0
+    private var navBarBottomInsetPx: Int = 0
     private var swipeStartX: Float = 0f
     private var swipeStartY: Float = 0f
-    private var isTrackingLeftSwipe: Boolean = false
+    private var canTrackLeftOpen: Boolean = false
+    private var canTrackRightClose: Boolean = false
+    private var canTrackTopHideMenu: Boolean = false
+    private var canTrackBottomShowMenu: Boolean = false
+    private var isSidebarOpenWeb: Boolean = false
+    private var currentWebRouteMode: String = "home"
+    private var lastToolAutoHideMs: Long = 0L
+    private var lastSidebarHudState: Boolean? = null
+    private var lastSidebarHudMs: Long = 0L
+    private var gestureHudHideRunnable: Runnable? = null
     private var isLoggedInWeb: Boolean = false
     private var pendingAuthTarget: String? = null
     private var pendingAuthNonce: String? = null
@@ -379,36 +393,74 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         super.onPause()
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // Bug 8 fix: Chỉ kích hoạt vuốt trái -> phải khi đã đăng nhập Web, tránh chạm nhầm khi cuộn nội dung hoặc đọc bài
-        if (isLoggedInWeb && !isLibraryVisible && !isStudioFullscreen) {
-            val density = resources.displayMetrics.density
-            val edgeMin = 16f * density
-            val edgeMax = 56f * density
-            val swipeMinDx = 64f * density
+    private fun resetGestureTracking() {
+        canTrackLeftOpen = false
+        canTrackRightClose = false
+        canTrackTopHideMenu = false
+        canTrackBottomShowMenu = false
+    }
 
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    swipeStartX = ev.rawX
-                    swipeStartY = ev.rawY
-                    isTrackingLeftSwipe = swipeStartX in edgeMin..edgeMax
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val density = resources.displayMetrics.density
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (ev.pointerCount == 1) {
+                    swipeStartX = ev.x
+                    swipeStartY = ev.y
+                    val winH = binding.rootContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+                    val visibleTop = statusBarTopInsetPx.toFloat()
+                    val visibleBottom = (winH - navBarBottomInsetPx).toFloat()
+
+                    val leftMin = 12f * density
+                    val leftMax = 58f * density
+                    val topBand = 68f * density
+                    val bottomBand = 68f * density
+
+                    canTrackRightClose = isLoggedInWeb && !isLibraryVisible && isSidebarOpenWeb
+                    canTrackLeftOpen = isLoggedInWeb && !isLibraryVisible && !isSidebarOpenWeb && (swipeStartX in leftMin..leftMax)
+                    canTrackBottomShowMenu = !isSidebarOpenWeb && isBottomMenuHidden && (swipeStartY >= visibleBottom - bottomBand)
+                    canTrackTopHideMenu = !isSidebarOpenWeb && !isBottomMenuHidden && (swipeStartY in visibleTop..(visibleTop + topBand))
+                } else {
+                    resetGestureTracking()
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (isTrackingLeftSwipe) {
-                        val dx = ev.rawX - swipeStartX
-                        val dy = kotlin.math.abs(ev.rawY - swipeStartY)
-                        if (dx > swipeMinDx && dx > dy * 2.0f) {
-                            binding.mainWebView.evaluateJavascript(
-                                "window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__ && window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__();",
-                                null
-                            )
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                resetGestureTracking()
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = ev.x - swipeStartX
+                val dy = ev.y - swipeStartY
+                val absDx = kotlin.math.abs(dx)
+                val absDy = kotlin.math.abs(dy)
+
+                if (absDy > absDx * 1.4f) {
+                    // Cử chỉ dọc: vuốt lên từ đáy -> hiện thanh menu; vuốt xuống ở đỉnh -> ẩn thanh menu
+                    if (canTrackBottomShowMenu && dy < -(48f * density)) {
+                        setBottomMenuHidden(hidden = false, showHud = true)
+                    } else if (canTrackTopHideMenu && dy > (56f * density)) {
+                        setBottomMenuHidden(hidden = true, showHud = true)
+                    }
+                } else if (absDx > absDy * 1.6f) {
+                    // Cử chỉ ngang: vuốt từ mép trái -> mở bảng menu Vô Úy; vuốt sang trái -> đóng bảng menu Vô Úy
+                    if (canTrackLeftOpen && dx > (60f * density)) {
+                        binding.mainWebView.evaluateJavascript(
+                            "(function(){ return window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__ ? window.__VOUY_OPEN_SIDEBAR_IF_LOGGED_IN__() : false; })()"
+                        ) { res ->
+                            if (res == "true") {
+                                handleSidebarStateChanged(isOpen = true, showHud = true)
+                            }
+                        }
+                    } else if (canTrackRightClose && dx < -(56f * density)) {
+                        binding.mainWebView.evaluateJavascript(
+                            "(function(){ if (window.__VOUY_CLOSE_SIDEBAR_IF_OPEN__) return window.__VOUY_CLOSE_SIDEBAR_IF_OPEN__(); var s=document.getElementById('sidebar'); if (s && !s.classList.contains('-translate-x-full') && typeof closeSidebar==='function') { closeSidebar(); return true; } return false; })()"
+                        ) { res ->
+                            if (res == "true") {
+                                handleSidebarStateChanged(isOpen = false, showHud = true)
+                            }
                         }
                     }
-                    isTrackingLeftSwipe = false
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    isTrackingLeftSwipe = false
-                }
+                resetGestureTracking()
             }
         }
         return super.dispatchTouchEvent(ev)
@@ -429,7 +481,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(sysBars.left, sysBars.top, sysBars.right, maxOf(sysBars.bottom, ime.bottom))
+            statusBarTopInsetPx = sysBars.top
+            navBarBottomInsetPx = maxOf(sysBars.bottom, ime.bottom)
+            view.setPadding(sysBars.left, sysBars.top, sysBars.right, navBarBottomInsetPx)
             pushSafeAreaToWeb()
             // Tiêu thụ inset sau khi rootContainer đã chừa lề an toàn để BottomNavigationView không cộng trùng trên máy có thanh 3 nút
             WindowInsetsCompat.CONSUMED
@@ -697,7 +751,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
 
         binding.btnExitStudioBar.setOnClickListener {
-            setStudioFullscreen(false)
+            setBottomMenuHidden(hidden = false, showHud = true)
         }
     }
 
@@ -1992,13 +2046,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isStudioFullscreen) {
-                    setStudioFullscreen(false)
-                    return
-                }
                 if (isLibraryVisible) {
                     setLibraryVisible(false)
                     binding.bottomNav.selectedItemId = R.id.nav_home
+                    return
+                }
+                if (isBottomMenuHidden && !isSidebarOpenWeb && currentWebRouteMode != "tool") {
+                    setBottomMenuHidden(hidden = false, showHud = true)
                     return
                 }
 
@@ -2006,7 +2060,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     "(function(){ return window.__VOUY_HANDLE_ANDROID_BACK__ ? window.__VOUY_HANDLE_ANDROID_BACK__() : false; })()"
                 ) { result ->
                     if (result == "true") {
-                        binding.bottomNav.menu.findItem(R.id.nav_home)?.isChecked = true
+                        if (!isSidebarOpenWeb) {
+                            binding.bottomNav.menu.findItem(R.id.nav_home)?.isChecked = true
+                        }
                     } else if (binding.mainWebView.canGoBack()) {
                         binding.mainWebView.goBack()
                     } else {
@@ -2028,18 +2084,139 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.libraryPanel.root.visibility = if (visible) View.VISIBLE else View.GONE
         binding.mainWebView.visibility = if (visible) View.INVISIBLE else View.VISIBLE
         if (visible) {
-            setStudioFullscreen(false)
+            setBottomMenuHidden(hidden = false, showHud = false)
             renderFilteredDownloads()
         }
     }
 
-    private fun setStudioFullscreen(enabled: Boolean) {
-        isStudioFullscreen = enabled
-        binding.bottomNav.visibility = if (enabled) View.GONE else View.VISIBLE
-        binding.bottomNavDivider.visibility = if (enabled) View.GONE else View.VISIBLE
-        binding.btnExitStudioBar.visibility = if (enabled) View.VISIBLE else View.GONE
-        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun setBottomMenuHidden(hidden: Boolean, showHud: Boolean, isToolAutoHide: Boolean = false) {
+        val changed = isBottomMenuHidden != hidden
+        isBottomMenuHidden = hidden
+        binding.bottomNav.visibility = if (hidden) View.GONE else View.VISIBLE
+        binding.bottomNavDivider.visibility = if (hidden) View.GONE else View.VISIBLE
+        binding.btnExitStudioBar.visibility = if (hidden) View.VISIBLE else View.GONE
+
+        if (hidden && currentWebRouteMode == "tool") {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        if (isToolAutoHide && hidden) {
+            lastToolAutoHideMs = System.currentTimeMillis()
+        }
+
+        if (showHud && changed) {
+            if (hidden) {
+                showCenterGestureHud(
+                    iconRes = R.drawable.ic_chevron_down,
+                    title = "Đã ẩn thanh menu ứng dụng",
+                    subtitle = "Vuốt lên từ đáy hoặc chạm nút đáy để hiện"
+                )
+            } else {
+                showCenterGestureHud(
+                    iconRes = R.drawable.ic_chevron_up,
+                    title = "Đã hiện thanh menu ứng dụng",
+                    subtitle = "Vuốt xuống ở đỉnh màn hình để ẩn"
+                )
+            }
+        }
+    }
+
+    private fun handleSidebarStateChanged(isOpen: Boolean, showHud: Boolean) {
+        val prevOpen = isSidebarOpenWeb
+        isSidebarOpenWeb = isOpen
+        if (!showHud) return
+
+        val now = System.currentTimeMillis()
+        // Nếu sidebar vừa tự đóng ngay khi chọn 1 ứng dụng con (đã hiển thị HUD ẩn thanh menu), không ghi đè HUD
+        if (!isOpen && (now - lastToolAutoHideMs) < 550L) {
+            lastSidebarHudState = false
+            lastSidebarHudMs = now
+            return
+        }
+        // Chống hiện lặp 2 lần liên tiếp nếu cả JS callback & MutationObserver cùng báo trong 600ms
+        if (lastSidebarHudState == isOpen && (now - lastSidebarHudMs) < 600L) return
+        if (!isOpen && !prevOpen && lastSidebarHudState == null) return
+
+        lastSidebarHudState = isOpen
+        lastSidebarHudMs = now
+        if (isOpen) {
+            showCenterGestureHud(
+                iconRes = R.drawable.ic_menu_sidebar,
+                title = "Đã hiện bảng menu Vô Úy",
+                subtitle = "Vuốt sang trái hoặc chạm ra ngoài để ẩn"
+            )
+        } else {
+            showCenterGestureHud(
+                iconRes = R.drawable.ic_menu_sidebar,
+                title = "Đã ẩn bảng menu Vô Úy",
+                subtitle = "Vuốt từ mép trái màn hình để mở lại"
+            )
+        }
+    }
+
+    private fun showCenterGestureHud(@DrawableRes iconRes: Int, title: String, subtitle: String) {
+        if (isFinishing || isDestroyed) return
+        val hud = binding.gestureHudCard
+        gestureHudHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        hud.animate().cancel()
+
+        binding.ivGestureHudIcon.setImageResource(iconRes)
+        binding.tvGestureHudTitle.text = title
+        binding.tvGestureHudSub.text = subtitle
+        binding.tvGestureHudSub.visibility = if (subtitle.isNotBlank()) View.VISIBLE else View.GONE
+
+        runCatching {
+            binding.rootContainer.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+
+        hud.visibility = View.VISIBLE
+        hud.alpha = 0f
+        hud.scaleX = 0.90f
+        hud.scaleY = 0.90f
+        hud.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(160L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        val hideTask = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            hud.animate()
+                .alpha(0f)
+                .scaleX(0.94f)
+                .scaleY(0.94f)
+                .setDuration(240L)
+                .withEndAction {
+                    hud.visibility = View.GONE
+                }
+                .start()
+        }
+        gestureHudHideRunnable = hideTask
+        mainHandler.postDelayed(hideTask, 1300L)
+    }
+
+    private fun ensureWebSidebarObserver() {
+        val js = """
+            (function(){
+                if (window.__VOUY_SIDEBAR_OBS_BOUND__) return;
+                var s = document.getElementById('sidebar');
+                if (!s || typeof MutationObserver === 'undefined') return;
+                window.__VOUY_SIDEBAR_OBS_BOUND__ = true;
+                var lastOpen = !s.classList.contains('-translate-x-full');
+                new MutationObserver(function(){
+                    var open = !s.classList.contains('-translate-x-full');
+                    if (open !== lastOpen) {
+                        lastOpen = open;
+                        try { window.VouyNative && window.VouyNative.onSidebarStateChanged && window.VouyNative.onSidebarStateChanged(open); } catch(e){}
+                    }
+                }).observe(s, { attributes: true, attributeFilter: ['class'] });
+            })();
+        """.trimIndent()
+        binding.mainWebView.evaluateJavascript(js, null)
     }
 
     private fun updateOfflineBanner(isOffline: Boolean) {
@@ -2244,11 +2421,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
         val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
 
-        // 1. Khung chính, WebView, BottomNav & MiniPlayer
+        // 1. Khung chính, WebView, BottomNav, Nút đáy & HUD mờ giữa màn hình
         binding.rootContainer.setBackgroundColor(paperColor)
         binding.mainWebView.setBackgroundColor(paperColor)
         binding.bottomNavDivider.setBackgroundColor(dividerColor)
         binding.bottomNav.setBackgroundColor(surfaceColor)
+        binding.btnExitStudioBar.backgroundTintList = ColorStateList.valueOf(clayColor)
+        binding.ivExitStudioIcon.imageTintList = ColorStateList.valueOf(onClayColor)
+        binding.tvExitStudioLabel.setTextColor(onClayColor)
+
+        val hudBgColor = Color.parseColor(if (isDark) "#E62A2222" else "#DE3B2323")
+        val hudStrokeColor = Color.parseColor(if (isDark) "#4CE8DCC4" else "#40E8DCC4")
+        val hudIconTint = Color.parseColor(if (isDark) "#D49090" else "#F3C4C4")
+        val hudIconBg = Color.parseColor(if (isDark) "#29D49090" else "#29F3C4C4")
+        binding.gestureHudCard.setCardBackgroundColor(hudBgColor)
+        binding.gestureHudCard.strokeColor = hudStrokeColor
+        binding.ivGestureHudIcon.imageTintList = ColorStateList.valueOf(hudIconTint)
+        binding.ivGestureHudIcon.backgroundTintList = ColorStateList.valueOf(hudIconBg)
+        binding.tvGestureHudTitle.setTextColor(Color.parseColor("#FFFBF7"))
+        binding.tvGestureHudSub.setTextColor(Color.parseColor(if (isDark) "#B8A995" else "#D8C7BC"))
 
         binding.miniPlayerCard.setCardBackgroundColor(surfaceColor)
         binding.miniPlayerCard.strokeColor = dividerColor
@@ -2334,6 +2525,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runOnUiThread {
             isBridgeReady = true
             isFirstPaintReady = true
+            ensureWebSidebarObserver()
             pendingNavCommand?.let { (action, url, title) ->
                 pendingNavCommand = null
                 executeWebNavigationJs(action, url, title)
@@ -2427,12 +2619,41 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     override fun onWorkspaceModeChanged(isStudio: Boolean, pageUrl: String) {
-        runOnUiThread { setStudioFullscreen(isStudio) }
+        runOnUiThread {
+            val clean = pageUrl.trim().lowercase()
+            if (isStudio) {
+                currentWebRouteMode = "tool"
+                setBottomMenuHidden(hidden = true, showHud = true, isToolAutoHide = true)
+            } else if (currentWebRouteMode == "tool") {
+                val isHomeOrEco = clean.isBlank() ||
+                    clean == "home" ||
+                    clean == "https://vouy.io.vn/" ||
+                    clean == "https://vouy.io.vn" ||
+                    clean.contains("radio.vouy.io.vn") ||
+                    clean.contains("blog.vouy.io.vn") ||
+                    clean.contains("niemkinh.vouy.io.vn") ||
+                    clean.contains("lich.vouy.io.vn") ||
+                    clean.contains("k.vouy.io.vn")
+                if (isHomeOrEco) {
+                    currentWebRouteMode = if (clean == "home" || clean.startsWith("https://vouy.io.vn")) "home" else "eco"
+                    setBottomMenuHidden(hidden = false, showHud = false)
+                }
+            }
+        }
     }
 
-    // B16: Đồng bộ tab BottomNav khi người dùng bấm menu/link bên trong Web
+    // B16: Đồng bộ tab BottomNav + tự động ẩn thanh menu khi mở bất kỳ ứng dụng con nào trong bảng menu bên Vô Úy
     override fun onRouteChanged(host: String, mode: String) {
         runOnUiThread {
+            val prevMode = currentWebRouteMode
+            currentWebRouteMode = mode
+            if (mode == "tool") {
+                setBottomMenuHidden(hidden = true, showHud = true, isToolAutoHide = true)
+                return@runOnUiThread
+            }
+            if (prevMode == "tool" && (mode == "home" || mode == "eco")) {
+                setBottomMenuHidden(hidden = false, showHud = false)
+            }
             if (isLibraryVisible) return@runOnUiThread
             val menuId = when {
                 mode == "home" -> R.id.nav_home
@@ -2444,6 +2665,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             if (menuId != null) {
                 binding.bottomNav.menu.findItem(menuId)?.isChecked = true
             }
+        }
+    }
+
+    override fun onSidebarStateChanged(isOpen: Boolean) {
+        runOnUiThread {
+            handleSidebarStateChanged(isOpen = isOpen, showHud = true)
         }
     }
 

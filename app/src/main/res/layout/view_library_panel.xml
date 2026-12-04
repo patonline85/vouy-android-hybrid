@@ -74,7 +74,7 @@
         android:layout_height="1dp"
         android:background="@color/vouy_divider" />
 
-    <!-- Thanh chọn vị trí lưu Pháp Thoại (Music/VoUy, Bộ nhớ riêng, hoặc Thư mục tùy chọn / Thẻ SD) -->
+    <!-- Đã ẩn thanh chọn vị trí lưu tại Thư Viện (đồng bộ gọn vào Cài Đặt Vô Úy) -->
     <LinearLayout
         android:id="@+id/storageLocationBar"
         android:layout_width="match_parent"
@@ -85,7 +85,8 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="14dp"
-        android:paddingVertical="9dp">
+        android:paddingVertical="9dp"
+        android:visibility="gone">
 
         <TextView
             android:id="@+id/tvStorageLocationLabel"

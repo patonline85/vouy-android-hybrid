@@ -74,29 +74,99 @@
             android:layout_height="match_parent"
             android:visibility="gone" />
 
-        <!-- Nút gọn ở mép trên cùng khi vào chế độ Studio toàn màn hình (không che nút Xuất ở đáy) -->
-        <com.google.android.material.card.MaterialCardView
+        <!-- Nút gọn sát mép đáy màn hình khi ẩn thanh menu Android (chạm hoặc vuốt lên để hiện lại) -->
+        <LinearLayout
             android:id="@+id/btnExitStudioBar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="6dp"
-            android:alpha="0.92"
-            android:visibility="gone"
-            app:cardBackgroundColor="@color/vouy_clay"
-            app:cardCornerRadius="14dp"
-            app:cardElevation="4dp"
-            app:strokeWidth="0dp">
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="0dp"
+            android:alpha="0.88"
+            android:background="@drawable/bg_bottom_menu_handle"
+            android:clickable="true"
+            android:elevation="5dp"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="3dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/ivExitStudioIcon"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:contentDescription="Hiện thanh menu"
+                android:src="@drawable/ic_chevron_up"
+                app:tint="@color/vouy_on_clay" />
 
             <TextView
+                android:id="@+id/tvExitStudioLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                android:paddingVertical="5dp"
-                android:text="▲ Hiện Thanh Menu"
+                android:layout_marginStart="3dp"
+                android:text="Hiện Menu"
                 android:textColor="@color/vouy_on_clay"
-                android:textSize="11sp"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Bảng thông báo mờ ở chính giữa màn hình xác nhận cử chỉ ẩn/hiện menu -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/gestureHudCard"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:clickable="false"
+            android:focusable="false"
+            android:visibility="gone"
+            app:cardBackgroundColor="#DE322222"
+            app:cardCornerRadius="22dp"
+            app:cardElevation="10dp"
+            app:strokeColor="#4CE8DCC4"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:minWidth="204dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="22dp"
+                android:paddingVertical="15dp">
+
+                <ImageView
+                    android:id="@+id/ivGestureHudIcon"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:background="@drawable/bg_icon_badge"
+                    android:contentDescription="Trạng thái menu"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_chevron_up"
+                    app:tint="#F3C4C4" />
+
+                <TextView
+                    android:id="@+id/tvGestureHudTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="9dp"
+                    android:gravity="center"
+                    android:text="Đã hiện thanh menu"
+                    android:textColor="#FFFBF7"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvGestureHudSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center"
+                    android:text="Vuốt xuống ở đỉnh để ẩn"
+                    android:textColor="#D8C7BC"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 

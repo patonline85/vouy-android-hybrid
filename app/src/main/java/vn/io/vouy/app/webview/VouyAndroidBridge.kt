@@ -37,6 +37,7 @@ class VouyAndroidBridge(
         fun onShareContent(title: String, text: String, url: String)
         fun onWorkspaceModeChanged(isStudio: Boolean, pageUrl: String)
         fun onRouteChanged(host: String, mode: String)
+        fun onSidebarStateChanged(isOpen: Boolean)
         fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String)
         fun onSyncLunarCalendarData(rawMarkdown: String)
         fun onRequestCurrentLocation()
@@ -177,6 +178,12 @@ class VouyAndroidBridge(
     fun onRouteChanged(host: String, mode: String) {
         if (!isTrustedOrigin()) return
         callbacks.onRouteChanged(host, mode)
+    }
+
+    @JavascriptInterface
+    fun onSidebarStateChanged(isOpen: Boolean) {
+        if (!isTrustedOrigin()) return
+        callbacks.onSidebarStateChanged(isOpen)
     }
 
     @JavascriptInterface

@@ -405,25 +405,50 @@
     }
 
     // =========================================================================
-    // 5. TRẠNG THÁI STUDIO, ROUTE SYNC & CẦU NỐI POSTMESSAGE 2 CHIỀU VỚI SUBDOMAINS
+    // 5. TRẠNG THÁI ỨNG DỤNG CON SIDEBAR, ROUTE SYNC & CẦU NỐI POSTMESSAGE 2 CHIỀU
     // =========================================================================
     const STUDIO_PAGES = [
         'vouy-studio.html', 'bientapaudio.html', 'vo-uy-media-studio.html',
         'pic2video.html', 'phudestudio.html', 'xoalogo.html',
         'pdf.html', 'nen-anh.html', 'doiten.html', 'thietkeweb.html'
     ];
+    let currentRouteMode = 'home';
 
-    function notifyWorkspaceMode(pageUrl) {
-        const clean = String(pageUrl || '').toLowerCase();
-        const isStudio = STUDIO_PAGES.some((p) => clean.includes(p));
-        try { native.onWorkspaceModeChanged?.(isStudio, clean); } catch (_e) {}
+    function isSidebarToolUrl(pageUrl) {
+        const clean = String(pageUrl || '').trim().toLowerCase();
+        if (!clean || clean === 'home' || clean === 'about:blank' || clean.endsWith('/thoitiet.html') || clean === 'thoitiet.html') {
+            return false;
+        }
+        if (STUDIO_PAGES.some((p) => clean.includes(p))) return true;
+        try {
+            const buttons = document.querySelectorAll('#sidebar .nav-btn[data-page]');
+            for (const btn of buttons) {
+                const dp = String(btn.dataset.page || '').trim().toLowerCase();
+                if (!dp || dp === 'home' || dp === '#' || dp === 'thoitiet.html') continue;
+                const normDp = dp.replace(/\/+$/, '');
+                const normClean = clean.replace(/\/+$/, '');
+                if (normClean === normDp || normClean.endsWith('/' + normDp) || (normDp.startsWith('http') && normClean.startsWith(normDp))) {
+                    return true;
+                }
+            }
+        } catch (_e) {}
+        return false;
+    }
+
+    function notifyWorkspaceMode(pageUrl, explicitMode) {
+        const mode = explicitMode || currentRouteMode;
+        const hideMenu = mode === 'tool' || isSidebarToolUrl(pageUrl);
+        try { native.onWorkspaceModeChanged?.(hideMenu, String(pageUrl || '')); } catch (_e) {}
     }
 
     window.addEventListener('vouy:route-change', (ev) => {
         const detail = ev?.detail || {};
-        notifyWorkspaceMode(detail.url || detail.mode || 'home');
+        const mode = String(detail.mode || 'home');
+        const url = String(detail.url || mode || 'home');
+        currentRouteMode = mode;
+        notifyWorkspaceMode(url, mode);
         try {
-            native.onRouteChanged?.(String(detail.host || 'vouy.io.vn'), String(detail.mode || 'home'));
+            native.onRouteChanged?.(String(detail.host || 'vouy.io.vn'), mode);
         } catch (_e) {}
     });
 
@@ -711,14 +736,16 @@
     window.__VOUY_NAVIGATE_FROM_NATIVE__ = function (action, url, title) {
         try {
             if (action === 'home') {
-                notifyWorkspaceMode('home');
+                currentRouteMode = 'home';
+                notifyWorkspaceMode('home', 'home');
                 if (typeof showHomeView === 'function') showHomeView();
                 const scroller = document.querySelector('.home-scroll-area');
                 if (scroller) scroller.scrollTo({ top: 0, behavior: 'smooth' });
                 return true;
             }
             if (action === 'eco' && url) {
-                notifyWorkspaceMode(url);
+                currentRouteMode = 'eco';
+                notifyWorkspaceMode(url, 'eco');
                 if (typeof openEcosystemApp === 'function') {
                     openEcosystemApp(null, url, title || 'Vô Úy', 'fa-spa', '');
                     return true;
@@ -735,7 +762,8 @@
                 return true;
             }
             if (action === 'tool' && url) {
-                notifyWorkspaceMode(url);
+                currentRouteMode = 'tool';
+                notifyWorkspaceMode(url, 'tool');
                 if (typeof openToolPage === 'function') {
                     openToolPage(url);
                     return true;
@@ -771,6 +799,18 @@
             if (!sidebar) return false;
             if (sidebar.classList.contains('-translate-x-full') && typeof openSidebar === 'function') {
                 openSidebar();
+                return true;
+            }
+        } catch (_e) {}
+        return false;
+    };
+
+    window.__VOUY_CLOSE_SIDEBAR_IF_OPEN__ = function () {
+        try {
+            const sidebar = document.getElementById('sidebar');
+            if (!sidebar) return false;
+            if (!sidebar.classList.contains('-translate-x-full') && typeof closeSidebar === 'function') {
+                closeSidebar();
                 return true;
             }
         } catch (_e) {}
@@ -866,7 +906,8 @@
                         }
                     } catch (_e) {}
                 }
-                notifyWorkspaceMode('home');
+                currentRouteMode = 'home';
+                notifyWorkspaceMode('home', 'home');
                 if (typeof showHomeView === 'function') {
                     showHomeView();
                     return true;
@@ -981,7 +1022,9 @@
             contentFrame.addEventListener('load', () => {
                 try {
                     const src = contentFrame.src || '';
-                    if (src && src !== 'about:blank') notifyWorkspaceMode(src);
+                    if (src && src !== 'about:blank' && (currentRouteMode === 'tool' || isSidebarToolUrl(src))) {
+                        notifyWorkspaceMode(src, 'tool');
+                    }
                     if (contentFrame.contentWindow && contentFrame.contentWindow.location.origin === window.location.origin) {
                         patchWindowBlobDownloads(contentFrame.contentWindow);
                     }
@@ -995,6 +1038,18 @@
             radioFrame.addEventListener('load', () => {
                 broadcastAudioStateToFrames();
             });
+        }
+
+        const sidebarEl = document.getElementById('sidebar');
+        if (sidebarEl && typeof MutationObserver !== 'undefined') {
+            let lastSidebarOpen = !sidebarEl.classList.contains('-translate-x-full');
+            new MutationObserver(() => {
+                const isOpen = !sidebarEl.classList.contains('-translate-x-full');
+                if (isOpen !== lastSidebarOpen) {
+                    lastSidebarOpen = isOpen;
+                    try { native.onSidebarStateChanged?.(isOpen); } catch (_e) {}
+                }
+            }).observe(sidebarEl, { attributes: true, attributeFilter: ['class'] });
         }
 
         if (typeof MutationObserver !== 'undefined') {
