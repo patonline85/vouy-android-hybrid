@@ -95,7 +95,7 @@ Với hiểu biết và khả năng còn nhiều hạn chế, ứng dụng chắ
 
 <div align="center">
 
-### 🪷 Lời Hồi Hướng
+### Hồi Hướng
 
 *Nguyện đem chút công đức nhỏ bé này hồi hướng đến khắp pháp giới chúng sanh.*  
 *Kính chúc quý đạo hữu thân tâm thường an lạc, trí tuệ sáng suốt, luôn tinh tấn và vững chãi trên lộ trình tu học.*
