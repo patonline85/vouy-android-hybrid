@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🪷 Vô Úy — Ứng Dụng Android (Hybrid App)
+# Vô Úy Blog — Ứng Dụng Android (Hybrid App)
 
 **"Kết nối và chia sẻ hành trình học Phật"**
 
