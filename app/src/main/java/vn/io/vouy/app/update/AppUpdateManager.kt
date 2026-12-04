@@ -4,7 +4,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -15,9 +19,11 @@ import org.json.JSONObject
 import vn.io.vouy.app.BuildConfig
 import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
+import vn.io.vouy.app.security.VouySecurityPolicy
 import vn.io.vouy.app.ui.MainActivity
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 data class AppUpdateInfo(
@@ -25,7 +31,8 @@ data class AppUpdateInfo(
     val downloadUrl: String,
     val fileName: String,
     val sizeLabel: String = "",
-    val changelog: String = ""
+    val changelog: String = "",
+    val sha256: String = ""
 )
 
 /**
@@ -109,6 +116,7 @@ object AppUpdateManager {
                 rawHref.startsWith("/") -> "$cleanBase$rawHref"
                 else -> "$cleanBase/$rawHref"
             }
+            if (!VouySecurityPolicy.isTrustedUpdateApkUrl(fullUrl)) return@forEach
             val fileName = rawHref.substringBefore('?').substringAfterLast('/').trim()
             val version = extractVersionFromFileName(fileName) ?: return@forEach
             val sizeText = sizeRegex.find(innerHtml)?.groupValues?.getOrNull(1)?.trim().orEmpty()
@@ -137,13 +145,18 @@ object AppUpdateManager {
                 rawUrl.startsWith("/") -> "$cleanBase$rawUrl"
                 else -> "$cleanBase/$rawUrl"
             }
+            if (!VouySecurityPolicy.isTrustedUpdateApkUrl(fullUrl)) return null
             val fileName = fullUrl.substringBefore('?').substringAfterLast('/').ifBlank { "VoUy-Android-v$ver.apk" }
+            val rawSha256 = obj.optString("sha256").trim().uppercase()
+                .takeIf { it.matches(Regex("^[0-9A-F]{64}$")) }
+                .orEmpty()
             AppUpdateInfo(
                 versionName = ver,
                 downloadUrl = fullUrl,
                 fileName = fileName,
                 sizeLabel = obj.optString("size").trim(),
-                changelog = obj.optString("changelog").ifBlank { obj.optString("notes") }.trim()
+                changelog = obj.optString("changelog").ifBlank { obj.optString("notes") }.trim(),
+                sha256 = rawSha256
             )
         }.getOrNull()
     }
@@ -185,7 +198,8 @@ object AppUpdateManager {
             compareVersions(fromJson.versionName, fromHtml.versionName) > 0 -> fromJson
             compareVersions(fromJson.versionName, fromHtml.versionName) == 0 -> fromHtml.copy(
                 changelog = fromJson.changelog.ifBlank { fromHtml.changelog },
-                sizeLabel = fromHtml.sizeLabel.ifBlank { fromJson.sizeLabel }
+                sizeLabel = fromHtml.sizeLabel.ifBlank { fromJson.sizeLabel },
+                sha256 = fromJson.sha256.ifBlank { fromHtml.sha256 }
             )
             else -> fromHtml
         }
@@ -272,16 +286,28 @@ object AppUpdateManager {
         onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            // Dọn bản APK cũ trong cache
-            updatesDir.listFiles()?.forEach { f ->
-                if (f.isFile && f.name != info.fileName) runCatching { f.delete() }
+            if (!VouySecurityPolicy.isTrustedUpdateApkUrl(info.downloadUrl)) {
+                throw SecurityException("Nguồn tải bản cập nhật không hợp lệ")
             }
 
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
             val safeName = info.fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .trimStart('.')
+                .ifBlank { "VoUy-Android-update.apk" }
                 .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
+
+            // Dọn bản APK cũ trong cache
+            updatesDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name != safeName) runCatching { f.delete() }
+            }
+
             val tmpFile = File(updatesDir, "$safeName.tmp")
             val finalFile = File(updatesDir, safeName)
+            if (!VouySecurityPolicy.isChildInsideDirectory(updatesDir, tmpFile) ||
+                !VouySecurityPolicy.isChildInsideDirectory(updatesDir, finalFile)
+            ) {
+                throw SecurityException("Tên tệp cập nhật không hợp lệ")
+            }
             if (tmpFile.exists()) tmpFile.delete()
 
             val req = Request.Builder()
@@ -292,6 +318,10 @@ object AppUpdateManager {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     throw IllegalStateException("Máy chủ trả mã lỗi HTTP ${resp.code}")
+                }
+                val finalUrl = resp.request.url.toString()
+                if (!VouySecurityPolicy.isTrustedUpdateApkUrl(finalUrl)) {
+                    throw SecurityException("Liên kết chuyển hướng cập nhật không thuộc máy chủ tin cậy")
                 }
                 val contentType = resp.header("Content-Type").orEmpty().lowercase()
                 if (contentType.startsWith("text/html")) {
@@ -326,7 +356,7 @@ object AppUpdateManager {
                 }
             }
 
-            // Xác thực tệp APK hợp lệ (magic header ZIP: PK\x03\x04 và kích thước > 1MB)
+            // Xác thực tệp APK hợp lệ (magic header ZIP: PK\x03\x04, kích thước > 1MB, SHA-256 tùy chọn & chữ ký ký số chính chủ)
             if (!tmpFile.exists() || tmpFile.length() < 1_000_000L) {
                 tmpFile.delete()
                 throw IllegalStateException("Tệp APK tải về bị thiếu dung lượng, vui lòng thử lại")
@@ -338,6 +368,19 @@ object AppUpdateManager {
                 throw IllegalStateException("Tệp tải về không đúng định dạng gói cài đặt APK")
             }
 
+            try {
+                if (info.sha256.isNotBlank()) {
+                    val actualSha256 = computeFileSha256Hex(tmpFile)
+                    if (!actualSha256.equals(info.sha256, ignoreCase = true)) {
+                        throw SecurityException("Mã kiểm tra SHA-256 của tệp APK không khớp")
+                    }
+                }
+                verifyDownloadedApkSignatureAndPackage(context, tmpFile)
+            } catch (secErr: Throwable) {
+                runCatching { tmpFile.delete() }
+                throw secErr
+            }
+
             if (finalFile.exists()) finalFile.delete()
             if (!tmpFile.renameTo(finalFile)) {
                 tmpFile.copyTo(finalFile, overwrite = true)
@@ -346,5 +389,105 @@ object AppUpdateManager {
             onProgress(100, finalFile.length(), finalFile.length())
             finalFile
         }
+    }
+
+    private fun computeFileSha256Hex(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(16 * 1024)
+        file.inputStream().use { inp ->
+            while (true) {
+                val read = inp.read(buf)
+                if (read == -1) break
+                md.update(buf, 0, read)
+            }
+        }
+        return md.digest().joinToString("") { "%02X".format(it) }
+    }
+
+    private fun verifyDownloadedApkSignatureAndPackage(context: Context, apkFile: File) {
+        val pm = context.packageManager
+        val archiveInfo = getPackageArchiveInfoCompat(pm, apkFile.absolutePath)
+            ?: throw SecurityException("Không thể đọc chữ ký số của tệp APK tải về")
+
+        if (archiveInfo.packageName != context.packageName) {
+            throw SecurityException("Tệp APK không đúng mã ứng dụng Vô Úy")
+        }
+
+        val installedInfo = getInstalledPackageInfoCompat(pm, context.packageName)
+            ?: throw SecurityException("Không thể xác minh chữ ký ứng dụng hiện tại")
+
+        val installedVersionCode = PackageInfoCompat.getLongVersionCode(installedInfo)
+        val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo)
+        if (archiveVersionCode < installedVersionCode) {
+            throw SecurityException("Tệp APK tải về có phiên bản cũ hơn phiên bản đang cài đặt")
+        }
+
+        val installedDigests = extractSignerSha256Digests(installedInfo)
+        val archiveDigests = extractSignerSha256Digests(archiveInfo)
+        if (installedDigests.isEmpty() || archiveDigests.isEmpty() || archiveDigests.none { it in installedDigests }) {
+            throw SecurityException("Chữ ký số của tệp APK không khớp với ứng dụng Vô Úy chính thức")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getPackageArchiveInfoCompat(pm: PackageManager, apkPath: String): PackageInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(
+                apkPath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )?.takeIf { it.signingInfo != null }
+                ?: pm.getPackageArchiveInfo(
+                    apkPath,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNATURES.toLong())
+                )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES)
+                ?.takeIf { it.signingInfo != null }
+                ?: pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES)
+        } else {
+            pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledPackageInfoCompat(pm: PackageManager, pkgName: String): PackageInfo? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    pkgName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                ).takeIf { it.signingInfo != null }
+                    ?: pm.getPackageInfo(
+                        pkgName,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNATURES.toLong())
+                    )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageInfo(pkgName, PackageManager.GET_SIGNING_CERTIFICATES)
+                    .takeIf { it.signingInfo != null }
+                    ?: pm.getPackageInfo(pkgName, PackageManager.GET_SIGNATURES)
+            } else {
+                pm.getPackageInfo(pkgName, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSignerSha256Digests(info: PackageInfo): Set<String> {
+        val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo
+            if (signingInfo != null) {
+                if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
+                else signingInfo.signingCertificateHistory
+            } else {
+                info.signatures
+            }
+        } else {
+            info.signatures
+        }
+        if (sigs.isNullOrEmpty()) return emptySet()
+        val md = MessageDigest.getInstance("SHA-256")
+        return sigs.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02X".format(it) }
+        }.toSet()
     }
 }

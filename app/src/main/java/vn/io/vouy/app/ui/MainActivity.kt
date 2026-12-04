@@ -96,6 +96,7 @@ import vn.io.vouy.app.location.NativeLocationHelper
 import vn.io.vouy.app.media.AudioPlayerController
 import vn.io.vouy.app.notifications.LunarReminderScheduler
 import vn.io.vouy.app.notifications.VouyFirebaseMessagingService
+import vn.io.vouy.app.security.VouySecurityPolicy
 import vn.io.vouy.app.update.AppUpdateInfo
 import vn.io.vouy.app.update.AppUpdateManager
 import vn.io.vouy.app.update.StoreUpdateBridge
@@ -752,15 +753,28 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         // Nếu người dùng chọn Thư mục tùy chọn (SAF / Thẻ SD) hoặc Bộ nhớ riêng -> tải stream thẳng vào đúng vị trí đã cấu hình
         if (storageMode == ChunkedBlobExporter.MODE_CUSTOM_SAF || storageMode == ChunkedBlobExporter.MODE_APP_PRIVATE) {
             Toast.makeText(this, "Đang tải tệp: $fileName...", Toast.LENGTH_SHORT).show()
-            val cookie = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
             lifecycleScope.launch(Dispatchers.IO) {
                 var sessionId: String? = null
                 var finalDisplayName = fileName
                 val result = runCatching {
-                    val client = OkHttpClient.Builder().followRedirects(true).build()
+                    // Chỉ gắn Cookie Vô Úy cho đúng tên miền *.vouy.io.vn HTTPS và gỡ sạch khi redirect sang miền ngoài
+                    val client = OkHttpClient.Builder()
+                        .followRedirects(true)
+                        .addNetworkInterceptor { chain ->
+                            val orig = chain.request()
+                            val hopUrl = orig.url.toString()
+                            val nextReq = if (VouySecurityPolicy.shouldAttachVouyCookies(hopUrl)) {
+                                val hopCookie = runCatching { CookieManager.getInstance().getCookie(hopUrl) }.getOrNull().orEmpty()
+                                if (hopCookie.isNotBlank()) orig.newBuilder().header("Cookie", hopCookie).build()
+                                else orig.newBuilder().removeHeader("Cookie").build()
+                            } else {
+                                orig.newBuilder().removeHeader("Cookie").build()
+                            }
+                            chain.proceed(nextReq)
+                        }
+                        .build()
                     val reqBuilder = Request.Builder().url(url)
                     if (userAgent.isNotBlank()) reqBuilder.header("User-Agent", userAgent)
-                    if (cookie.isNotBlank()) reqBuilder.header("Cookie", cookie)
                     client.newCall(reqBuilder.build()).execute().use { resp ->
                         if (!resp.isSuccessful) error("HTTP ${resp.code}")
                         val body = resp.body ?: error("Empty body")
@@ -827,8 +841,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 setDescription("Lưu vào $publicDir/VoUy")
                 if (cleanMime.isNotBlank()) setMimeType(cleanMime)
                 addRequestHeader("User-Agent", userAgent)
-                CookieManager.getInstance().getCookie(url)?.let { cookie ->
-                    addRequestHeader("Cookie", cookie)
+                if (VouySecurityPolicy.shouldAttachVouyCookies(url)) {
+                    CookieManager.getInstance().getCookie(url)?.let { cookie ->
+                        addRequestHeader("Cookie", cookie)
+                    }
                 }
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(publicDir, "VoUy/$fileName")
@@ -1915,7 +1931,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     .setTitle("Không thể tải bản cập nhật")
                     .setMessage("${err.localizedMessage ?: "Lỗi kết nối mạng"}.\n\nBạn có muốn mở trang dl.vouy.io.vn trên trình duyệt để tải trực tiếp không?")
                     .setPositiveButton("Mở dl.vouy.io.vn") { _, _ ->
-                        webViewClient.openCustomTab(Uri.parse(info.downloadUrl))
+                        val fallbackUrl = if (VouySecurityPolicy.isTrustedUpdateApkUrl(info.downloadUrl)) {
+                            info.downloadUrl
+                        } else {
+                            AppUpdateManager.UPDATE_BASE_URL
+                        }
+                        webViewClient.openCustomTab(Uri.parse(fallbackUrl))
                     }
                     .setNegativeButton("Đóng", null)
                     .show()
@@ -2496,16 +2517,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun executeWebNavigationJs(action: String, url: String, title: String) {
-        val jsAction = escapeJs(action)
-        val jsUrl = escapeJs(url)
-        val jsTitle = escapeJs(title)
+        val qAction = JSONObject.quote(action)
+        val qUrl = JSONObject.quote(url)
+        val qTitle = JSONObject.quote(title)
         binding.mainWebView.evaluateJavascript(
-            "(function(){ return window.__VOUY_NAVIGATE_FROM_NATIVE__ ? window.__VOUY_NAVIGATE_FROM_NATIVE__('$jsAction', '$jsUrl', '$jsTitle') : false; })()"
+            "(function(){ return window.__VOUY_NAVIGATE_FROM_NATIVE__ ? window.__VOUY_NAVIGATE_FROM_NATIVE__($qAction, $qUrl, $qTitle) : false; })()"
         ) { result ->
             // Dự phòng tối thượng nếu trang chủ chưa khởi tạo xong hàm openEcosystemApp
-            if (result != "true" && action == "eco" && url.startsWith("https://")) {
+            if (result != "true" && action == "eco" && VouySecurityPolicy.isTrustedVouyHttpsUrl(url)) {
                 binding.mainWebView.evaluateJavascript(
-                    "typeof openEcosystemApp === 'function' && openEcosystemApp(null, '$jsUrl', '$jsTitle', 'fa-spa', '');",
+                    "typeof openEcosystemApp === 'function' && openEcosystemApp(null, $qUrl, $qTitle, 'fa-spa', '');",
                     null
                 )
             }
@@ -2558,7 +2579,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         if (isGoogleAuthInFlight) return
         isGoogleAuthInFlight = true
 
-        val safeTarget = target.trim().lowercase().ifEmpty { "vouy" }
+        val safeTarget = VouySecurityPolicy.sanitizeAuthTarget(target)
         lifecycleScope.launch {
             when (val outcome = GoogleAuthHelper.signInWithCredentialManager(this@MainActivity)) {
                 is GoogleAuthHelper.NativeSignInOutcome.Success -> {
@@ -2600,7 +2621,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         val nonce = map["nonce"].orEmpty()
         val expectedNonce = pendingAuthNonce
-        val target = (map["target"].orEmpty().ifBlank { pendingAuthTarget.orEmpty() }).ifBlank { "vouy" }
+        val expectedTarget = pendingAuthTarget
         pendingAuthNonce = null
         pendingAuthTarget = null
         isGoogleAuthInFlight = false
@@ -2609,6 +2630,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         if (expectedNonce.isNullOrBlank() || nonce != expectedNonce) {
             return
         }
+
+        // Ưu tiên target nội bộ đã lưu trước khi mở Custom Tab (không tin tham số từ URI ngoài)
+        val target = VouySecurityPolicy.sanitizeAuthTarget(expectedTarget ?: map["target"])
 
         val idToken = map["id_token"].orEmpty()
         val accessToken = map["access_token"].orEmpty()
@@ -2632,6 +2656,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun navigateToWebUrl(url: String) {
+        if (!VouySecurityPolicy.isTrustedVouyHttpsUrl(url)) return
         val host = Uri.parse(url).host?.lowercase().orEmpty()
         setLibraryVisible(false)
         if (host.endsWith(".vouy.io.vn")) callWebNavigation("eco", url, "Vô Úy")
@@ -3261,9 +3286,6 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         return null
     }
-
-    private fun escapeJs(s: String): String =
-        s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
 
     companion object {
         private const val HOME_URL = "https://vouy.io.vn/"

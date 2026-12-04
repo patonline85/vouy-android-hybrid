@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import vn.io.vouy.app.BuildConfig
 import vn.io.vouy.app.VouyApplication
+import vn.io.vouy.app.security.VouySecurityPolicy
 import vn.io.vouy.app.update.AppUpdateManager
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -117,24 +118,26 @@ class ContentUpdateWorker(
                 }
                 if (postsArr.length() == 0) return
                 val latest = postsArr.getJSONObject(0)
-                val postUrl = latest.optString("url").ifBlank { latest.optString("link") }.trim()
+                val rawPostUrl = latest.optString("url").ifBlank { latest.optString("link") }.trim()
                 val title = latest.optString("title").trim()
-                if (postUrl.isBlank() || title.isBlank()) return
+                if (rawPostUrl.isBlank() || title.isBlank()) return
+                val safePostUrl = rawPostUrl.takeIf { VouySecurityPolicy.isTrustedVouyHttpsUrl(it) }
+                    ?: "https://blog.vouy.io.vn/"
 
                 val lastSeen = prefs.getString("last_seen_blog_url", "").orEmpty()
                 if (lastSeen.isBlank()) {
-                    prefs.edit().putString("last_seen_blog_url", postUrl).apply()
+                    prefs.edit().putString("last_seen_blog_url", rawPostUrl).apply()
                     return
                 }
-                if (lastSeen != postUrl) {
-                    prefs.edit().putString("last_seen_blog_url", postUrl).apply()
+                if (lastSeen != rawPostUrl) {
+                    prefs.edit().putString("last_seen_blog_url", rawPostUrl).apply()
                     LunarReminderScheduler.showHighPriorityNotification(
                         context = applicationContext,
                         channelId = VouyApplication.CHANNEL_UPDATES,
                         notifId = 9102,
                         title = "Bài Viết Mới — Vô Úy Blog",
                         body = title,
-                        url = postUrl
+                        url = safePostUrl
                     )
                 }
             }

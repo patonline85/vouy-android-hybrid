@@ -991,10 +991,13 @@
             return;
         }
 
-        // Chuyển tiếp Google Credential vào iframe ứng dụng con (VD: https://niemkinh.vouy.io.vn)
+        // Chuyển tiếp Google Credential vào iframe ứng dụng con (chỉ allowlist origin chính chủ, không dùng '*')
+        const TRUSTED_AUTH_ORIGINS = {
+            niemkinh: 'https://niemkinh.vouy.io.vn'
+        };
+        const targetOrigin = TRUSTED_AUTH_ORIGINS[cleanTarget];
         const contentFrame = document.getElementById('content-frame');
-        if (contentFrame && contentFrame.contentWindow) {
-            const targetOrigin = cleanTarget === 'niemkinh' ? 'https://niemkinh.vouy.io.vn' : '*';
+        if (targetOrigin && contentFrame && contentFrame.contentWindow) {
             try {
                 contentFrame.contentWindow.postMessage({
                     type: 'VOUY_ANDROID_GOOGLE_CREDENTIAL',
@@ -1003,17 +1006,7 @@
                     accessToken: cleanAccess,
                     error: cleanErr
                 }, targetOrigin);
-            } catch (_e) {
-                try {
-                    contentFrame.contentWindow.postMessage({
-                        type: 'VOUY_ANDROID_GOOGLE_CREDENTIAL',
-                        target: cleanTarget,
-                        idToken: cleanId,
-                        accessToken: cleanAccess,
-                        error: cleanErr
-                    }, '*');
-                } catch (_e2) {}
-            }
+            } catch (_e) {}
         }
     };
 

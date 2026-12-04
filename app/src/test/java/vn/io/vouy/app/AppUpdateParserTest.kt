@@ -2,6 +2,7 @@ package vn.io.vouy.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.io.vouy.app.update.AppUpdateManager
@@ -53,5 +54,34 @@ class AppUpdateParserTest {
         assertTrue(AppUpdateManager.compareVersions("2.3.0", "2.2.10") > 0)
         assertEquals(0, AppUpdateManager.compareVersions("2.3.1", "2.3.1-debug"))
         assertTrue(AppUpdateManager.compareVersions("2.2.8", "2.3.0") < 0)
+    }
+
+    @Test
+    fun parseLatestApkFromHtml_ignoresUntrustedHostsAndCleartextHttp() {
+        val mixedHtml = """
+            <ul>
+              <li><a href="https://evil.example/VoUy-Android-v9.9.9.apk">Fake</a></li>
+              <li><a href="http://dl.vouy.io.vn/VoUy-Android-v8.8.8.apk">Cleartext</a></li>
+              <li><a href="/VoUy-Android-v2.4.23.apk">Official</a></li>
+            </ul>
+        """.trimIndent()
+
+        val latest = AppUpdateManager.parseLatestApkFromHtml(mixedHtml)
+        assertNotNull(latest)
+        assertEquals("2.4.23", latest!!.versionName)
+        assertEquals("https://dl.vouy.io.vn/VoUy-Android-v2.4.23.apk", latest.downloadUrl)
+    }
+
+    @Test
+    fun parseOptionalLatestJson_rejectsUntrustedHostAndParsesSha256() {
+        val badJson = """{"version":"9.9.9","apkUrl":"https://attacker.example/fake.apk"}"""
+        assertNull(AppUpdateManager.parseOptionalLatestJson(badJson))
+
+        val validSha = "a".repeat(64)
+        val goodJson = """{"version":"2.4.23","apkUrl":"/VoUy-Android-v2.4.23.apk","sha256":"$validSha"}"""
+        val parsed = AppUpdateManager.parseOptionalLatestJson(goodJson)
+        assertNotNull(parsed)
+        assertEquals("https://dl.vouy.io.vn/VoUy-Android-v2.4.23.apk", parsed!!.downloadUrl)
+        assertEquals(validSha.uppercase(), parsed.sha256)
     }
 }

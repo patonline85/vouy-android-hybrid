@@ -7,6 +7,7 @@ import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import vn.io.vouy.app.data.OfflineSnapshotStore
+import vn.io.vouy.app.security.VouySecurityPolicy
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 
@@ -150,7 +151,7 @@ class OfflineMirrorInterceptor(
         <body>
             <div class="card">
                 <h2>Đang ở chế độ ngoại tuyến</h2>
-                <p>Mục <b>${uri.host ?: "trực tuyến"}</b> cần kết nối Internet. Bạn vẫn có thể xem Trang Chủ, Lịch Âm và nghe kho Pháp Thoại đã tải về.</p>
+                <p>Mục <b>${VouySecurityPolicy.escapeHtml(uri.host ?: "trực tuyến")}</b> cần kết nối Internet. Bạn vẫn có thể xem Trang Chủ, Lịch Âm và nghe kho Pháp Thoại đã tải về.</p>
                 <div class="actions">
                     <button class="primary" onclick="window.VouyNative && window.VouyNative.openDownloadsTab()">Mở Pháp Thoại Đã Tải Về</button>
                     <button class="secondary" onclick="location.reload()">Thử tải lại</button>

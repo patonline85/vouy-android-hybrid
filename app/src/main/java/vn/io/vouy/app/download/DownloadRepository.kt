@@ -28,6 +28,7 @@ import org.json.JSONObject
 import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.VouyDatabaseHelper
+import vn.io.vouy.app.security.VouySecurityPolicy
 import java.io.File
 import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
@@ -228,7 +229,8 @@ class DownloadRepository(
     fun persistCompletedFileToConfiguredStorage(stagedFile: File, trackId: String, title: String, remoteUrl: String): Pair<String, Long> {
         val ext = resolveExtension(remoteUrl)
         val mime = guessAudioMime(ext)
-        val safeTitle = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(90).ifEmpty { trackId }
+        val safeIdFallback = trackId.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "vouy_audio" }
+        val safeTitle = VouySecurityPolicy.sanitizeFileNameSegment(title, fallback = safeIdFallback).take(90)
         val displayName = "$safeTitle.$ext"
         val sizeBytes = stagedFile.length()
 
@@ -278,6 +280,7 @@ class DownloadRepository(
                             "VoUy"
                         ).apply { mkdirs() }
                         val dest = File(outDir, displayName)
+                        if (!VouySecurityPolicy.isChildInsideDirectory(outDir, dest)) return@runCatching null
                         stagedFile.copyTo(dest, overwrite = true)
                         dest.absolutePath
                     }
@@ -340,7 +343,8 @@ class DownloadRepository(
 
     fun exportToDeviceMusic(track: AudioTrack): Uri? {
         if (track.localPath.isBlank()) return null
-        val safeName = track.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifEmpty { track.id }
+        val safeIdFallback = track.id.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "vouy_audio" }
+        val safeName = VouySecurityPolicy.sanitizeFileNameSegment(track.title, fallback = safeIdFallback).take(90)
         val ext = resolveExtension(track.remoteUrl.ifBlank { track.localPath })
         val displayName = "$safeName.$ext"
         val mime = guessAudioMime(ext)
@@ -374,6 +378,7 @@ class DownloadRepository(
                         "VoUy"
                     ).apply { mkdirs() }
                     val dest = File(outDir, displayName)
+                    if (!VouySecurityPolicy.isChildInsideDirectory(outDir, dest)) return null
                     dest.outputStream().use { out -> input.copyTo(out) }
                     Uri.fromFile(dest)
                 }

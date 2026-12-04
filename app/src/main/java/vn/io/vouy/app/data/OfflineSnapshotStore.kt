@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import vn.io.vouy.app.security.VouySecurityPolicy
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
@@ -25,8 +26,11 @@ class OfflineSnapshotStore(private val context: Context) {
     private var lastRefreshMs = 0L
 
     fun openSnapshotOrAsset(fileName: String): InputStream? {
+        if (!VouySecurityPolicy.isSafeSnapshotFileName(fileName)) return null
         val cached = File(snapshotDir, fileName)
-        if (cached.exists() && cached.length() > 64) {
+        if (VouySecurityPolicy.isChildInsideDirectory(snapshotDir, cached) &&
+            cached.exists() && cached.length() > 64
+        ) {
             return runCatching { cached.inputStream() }.getOrNull()
         }
         return runCatching { context.assets.open("offline_bundle/$fileName") }.getOrNull()
@@ -91,12 +95,21 @@ class OfflineSnapshotStore(private val context: Context) {
                 runCatching {
                     val req = Request.Builder().url(url).build()
                     httpClient.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) {
+                        val contentType = resp.header("Content-Type")
+                        if (resp.isSuccessful &&
+                            VouySecurityPolicy.isSafeSnapshotFileName(name) &&
+                            VouySecurityPolicy.isExpectedSnapshotContentType(name, contentType)
+                        ) {
                             val bytes = resp.body?.bytes()
                             if (bytes != null && bytes.size > 100) {
                                 val tmp = File(snapshotDir, "$name.tmp")
-                                tmp.writeBytes(bytes)
-                                tmp.renameTo(File(snapshotDir, name))
+                                val targetFile = File(snapshotDir, name)
+                                if (VouySecurityPolicy.isChildInsideDirectory(snapshotDir, tmp) &&
+                                    VouySecurityPolicy.isChildInsideDirectory(snapshotDir, targetFile)
+                                ) {
+                                    tmp.writeBytes(bytes)
+                                    tmp.renameTo(targetFile)
+                                }
                             }
                         }
                     }

@@ -5,6 +5,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import vn.io.vouy.app.VouyApplication
+import vn.io.vouy.app.security.VouySecurityPolicy
 
 class VouyFirebaseMessagingService : FirebaseMessagingService() {
 
@@ -17,7 +18,9 @@ class VouyFirebaseMessagingService : FirebaseMessagingService() {
         super.onMessageReceived(message)
         val title = message.notification?.title ?: message.data["title"] ?: "Vô Úy Blog"
         val body = message.notification?.body ?: message.data["body"] ?: "Có nội dung mới từ Vô Úy"
-        val targetUrl = message.data["url"]?.takeIf { it.startsWith("https://") } ?: "https://vouy.io.vn/"
+        val targetUrl = message.data["url"]
+            ?.takeIf { VouySecurityPolicy.isTrustedVouyHttpsUrl(it) }
+            ?: "https://vouy.io.vn/"
 
         LunarReminderScheduler.showHighPriorityNotification(
             context = this,

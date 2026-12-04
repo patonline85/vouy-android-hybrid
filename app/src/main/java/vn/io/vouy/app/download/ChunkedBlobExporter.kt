@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
 import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
+import vn.io.vouy.app.security.VouySecurityPolicy
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -279,14 +280,24 @@ class ChunkedBlobExporter(private val context: Context) {
     }
 
     private fun createUniqueFile(dir: File, desiredName: String): File {
-        var candidate = File(dir, desiredName)
+        val safeDesired = VouySecurityPolicy.sanitizeFileNameSegment(
+            desiredName,
+            fallback = "vouy_file_${System.currentTimeMillis()}"
+        )
+        var candidate = File(dir, safeDesired)
+        if (!VouySecurityPolicy.isChildInsideDirectory(dir, candidate)) {
+            candidate = File(dir, "vouy_file_${System.currentTimeMillis()}")
+        }
         if (!candidate.exists()) return candidate
-        val stem = desiredName.substringBeforeLast('.', desiredName)
-        val ext = desiredName.substringAfterLast('.', "")
+        val stem = safeDesired.substringBeforeLast('.', safeDesired)
+        val ext = safeDesired.substringAfterLast('.', "")
         var idx = 1
         while (candidate.exists() && idx < 500) {
             val nextName = if (ext.isNotEmpty()) "${stem}_($idx).$ext" else "${stem}_($idx)"
-            candidate = File(dir, nextName)
+            val nextCandidate = File(dir, nextName)
+            if (VouySecurityPolicy.isChildInsideDirectory(dir, nextCandidate)) {
+                candidate = nextCandidate
+            }
             idx++
         }
         return candidate
@@ -359,8 +370,8 @@ class ChunkedBlobExporter(private val context: Context) {
     }
 
     private fun sanitizeFileName(raw: String, mime: String): String {
-        val cleaned = raw.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
-        val base = cleaned.ifEmpty { "vouy_file_${System.currentTimeMillis()}" }
+        val fallback = "vouy_file_${System.currentTimeMillis()}"
+        val base = VouySecurityPolicy.sanitizeFileNameSegment(raw, fallback = fallback).take(120)
         if (base.contains(".")) return base
         val ext = when {
             mime.contains("mpeg") || mime.contains("mp3") -> ".mp3"

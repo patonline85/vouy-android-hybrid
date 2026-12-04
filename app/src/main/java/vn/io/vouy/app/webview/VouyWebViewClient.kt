@@ -16,6 +16,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import vn.io.vouy.app.R
 import vn.io.vouy.app.data.OfflineSnapshotStore
+import vn.io.vouy.app.security.VouySecurityPolicy
 
 class VouyWebViewClient(
     private val context: Context,
@@ -46,9 +47,22 @@ class VouyWebViewClient(
         val host = (uri.host ?: "").lowercase()
         val path = uri.path ?: ""
 
-        // 1. tel:, mailto:, intent:, sms:
+        // 1. Giữ nguyên about:blank (iframe/popup xem trước), kiểm soát chặt các scheme ngoài http/https
+        if (uri.toString().equals("about:blank", ignoreCase = true)) {
+            return false
+        }
         if (scheme != "http" && scheme != "https") {
-            return openSystemIntent(uri)
+            return when (VouySecurityPolicy.classifyExternalScheme(scheme)) {
+                VouySecurityPolicy.ExternalSchemeAction.ALLOW_VIEW_INTENT -> {
+                    openSystemIntent(uri)
+                    true
+                }
+                VouySecurityPolicy.ExternalSchemeAction.PARSE_INTENT_SCHEME -> {
+                    openSafeIntentScheme(uri)
+                    true
+                }
+                VouySecurityPolicy.ExternalSchemeAction.BLOCK -> true
+            }
         }
 
         // 2. A5: Bắt MỌI đường dẫn tải Pháp Thoại từ cms.vouy.io.vn (kể cả ?download=1 từ Radio target="_blank")
@@ -80,17 +94,12 @@ class VouyWebViewClient(
         }
 
         // 4. Hệ sinh thái *.vouy.io.vn -> mở bên trong WebView
-        if (host == "vouy.io.vn" || host.endsWith(".vouy.io.vn")) {
+        if (VouySecurityPolicy.isTrustedVouyHost(host)) {
             return false
         }
 
-        // 5. Mạng xã hội -> ưu tiên app gốc
-        if (
-            host.contains("facebook.com") || host.contains("fb.com") ||
-            host.contains("tiktok.com") || host.contains("youtube.com") ||
-            host.contains("youtu.be") || host.contains("zalo.me") ||
-            host.contains("t.me")
-        ) {
+        // 5. Mạng xã hội -> ưu tiên app gốc (so khớp hậu tố tên miền chính xác, tránh domain giả dạng)
+        if (VouySecurityPolicy.isSocialExternalHost(host)) {
             if (openSystemIntent(uri)) return true
         }
 
@@ -122,6 +131,45 @@ class VouyWebViewClient(
             }
             context.startActivity(intent)
             true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Xử lý an toàn liên kết `intent://` theo chuẩn bảo mật Android:
+     * chỉ cho phép ACTION_VIEW + CATEGORY_BROWSABLE, xóa component/selector để chống gọi component nội bộ.
+     */
+    private fun openSafeIntentScheme(uri: Uri): Boolean {
+        return runCatching {
+            val parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+            val action = parsed.action
+            if (action != null && action != Intent.ACTION_VIEW) {
+                return@runCatching false
+            }
+            parsed.action = Intent.ACTION_VIEW
+            parsed.addCategory(Intent.CATEGORY_BROWSABLE)
+            parsed.component = null
+            parsed.selector = null
+            parsed.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+            val dataScheme = parsed.data?.scheme?.lowercase()
+            if (dataScheme != null && dataScheme != "http" && dataScheme != "https" &&
+                VouySecurityPolicy.classifyExternalScheme(dataScheme) != VouySecurityPolicy.ExternalSchemeAction.ALLOW_VIEW_INTENT
+            ) {
+                return@runCatching false
+            }
+
+            try {
+                context.startActivity(parsed)
+                true
+            } catch (_: Exception) {
+                val fallbackUrl = parsed.getStringExtra("browser_fallback_url")?.trim().orEmpty()
+                if (fallbackUrl.startsWith("https://", ignoreCase = true)) {
+                    openCustomTab(Uri.parse(fallbackUrl))
+                    true
+                } else {
+                    false
+                }
+            }
         }.getOrDefault(false)
     }
 

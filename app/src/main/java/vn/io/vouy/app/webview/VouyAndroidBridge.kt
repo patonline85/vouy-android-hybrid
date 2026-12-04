@@ -1,6 +1,5 @@
 package vn.io.vouy.app.webview
 
-import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -8,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.download.ChunkedBlobExporter
+import vn.io.vouy.app.security.VouySecurityPolicy
 
 /**
  * Cầu nối @JavascriptInterface bảo mật (v2.1):
@@ -66,15 +66,14 @@ class VouyAndroidBridge(
                     url = wv.url
                     latch.countDown()
                 }
-                if (!latch.await(400, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                if (!latch.await(1200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                     return false
                 }
             }
             url
         }.getOrNull() ?: return false
 
-        val host = Uri.parse(currentUrl).host?.lowercase() ?: return false
-        return host == "vouy.io.vn" || host.endsWith(".vouy.io.vn")
+        return VouySecurityPolicy.isTrustedVouyHttpsUrl(currentUrl)
     }
 
     @JavascriptInterface
@@ -233,13 +232,13 @@ class VouyAndroidBridge(
 
     @JavascriptInterface
     fun appendFileChunk(sessionId: String, base64Chunk: String): Boolean {
-        if (sessionId.isBlank()) return false
+        if (!isTrustedOrigin() || sessionId.isBlank()) return false
         return blobExporter.appendBase64Chunk(sessionId, base64Chunk)
     }
 
     @JavascriptInterface
     fun commitSaveFile(sessionId: String): Boolean {
-        if (sessionId.isBlank()) return false
+        if (!isTrustedOrigin() || sessionId.isBlank()) return false
         val result = blobExporter.commit(sessionId) ?: return false
         callbacks.onFileSavedToast(result.fileName, result.locationLabel)
         return true
@@ -247,14 +246,14 @@ class VouyAndroidBridge(
 
     @JavascriptInterface
     fun cancelSaveFile(sessionId: String) {
-        if (sessionId.isBlank()) return
+        if (!isTrustedOrigin() || sessionId.isBlank()) return
         blobExporter.cancel(sessionId)
     }
 
     @JavascriptInterface
     fun signInWithGoogle(target: String) {
         if (!isTrustedOrigin()) return
-        val safeTarget = target.trim().lowercase().ifEmpty { "vouy" }
+        val safeTarget = VouySecurityPolicy.sanitizeAuthTarget(target)
         callbacks.onRequestGoogleSignIn(safeTarget)
     }
 

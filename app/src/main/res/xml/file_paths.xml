@@ -2,5 +2,5 @@
 <paths>
     <external-files-path name="phapthoai" path="Music/phapthoai/" />
     <files-path name="internal_audio" path="phapthoai/" />
-    <cache-path name="shared_cache" path="." />
+    <cache-path name="apk_updates" path="updates/" />
 </paths>
