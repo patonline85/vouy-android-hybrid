@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -105,6 +107,10 @@ import java.net.URLDecoder
 import java.text.DecimalFormat
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
@@ -131,6 +137,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var isBottomMenuHidden: Boolean = false
     private var isCurrentThemeDark: Boolean = false
     private var lastNativeThemeSyncMs: Long = 0L
+    private val clipboardResults = ConcurrentHashMap<String, String>()
+    private val pendingClipboardReqIds = mutableListOf<String>()
+    private var isClipboardPromptVisible = false
     private var isBridgeReady: Boolean = false
     private var isFirstPaintReady: Boolean = false
     private var splashStartMs: Long = 0L
@@ -1143,25 +1152,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             pb.cardPermList.strokeColor = dividerColor
 
             listOf(
-                pb.divPerm1, pb.divPerm2, pb.divPerm3, pb.divPerm4,
+                pb.divPerm1, pb.divPerm2, pb.divPermClipboard, pb.divPerm3, pb.divPerm4,
                 pb.divPermStudioFolder, pb.divPermAlarm, pb.divPerm5
             ).forEach {
                 it.setBackgroundColor(dividerColor)
             }
             listOf(
-                pb.ivPermNotif, pb.ivPermLocation, pb.ivPermMic,
+                pb.ivPermNotif, pb.ivPermLocation, pb.ivPermMic, pb.ivPermClipboard,
                 pb.ivPermStorage, pb.ivPermFolder, pb.ivPermStudioFolder, pb.ivPermAlarm, pb.ivPermBattery
             ).forEach { iv ->
                 iv.imageTintList = ColorStateList.valueOf(clayColor)
                 iv.backgroundTintList = ColorStateList.valueOf(pillBgColor)
             }
             listOf(
-                pb.tvPermNotifTitle, pb.tvPermLocationTitle, pb.tvPermMicTitle,
+                pb.tvPermNotifTitle, pb.tvPermLocationTitle, pb.tvPermMicTitle, pb.tvPermClipboardTitle,
                 pb.tvPermStorageTitle, pb.tvPermFolderTitle, pb.tvPermStudioFolderTitle,
                 pb.tvPermAlarmTitle, pb.tvPermBatteryTitle
             ).forEach { it.setTextColor(inkColor) }
             listOf(
-                pb.tvPermNotifSub, pb.tvPermLocationSub, pb.tvPermMicSub,
+                pb.tvPermNotifSub, pb.tvPermLocationSub, pb.tvPermMicSub, pb.tvPermClipboardSub,
                 pb.tvPermStorageSub, pb.tvPermFolderSub, pb.tvPermStudioFolderSub,
                 pb.tvPermAlarmSub, pb.tvPermBatterySub
             ).forEach { it.setTextColor(mutedColor) }
@@ -1185,6 +1194,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
             val locGranted = NativeLocationHelper.hasAnyLocationPermission(this)
             val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val clipboardGranted = getClipboardConsentState() == CLIPBOARD_GRANTED
             val storageGranted = isStoragePermissionGranted()
             val alarmGranted = LunarReminderScheduler.canUseExactAlarms(this)
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -1193,6 +1203,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             stylePermBadge(pb.badgePermNotif, notifGranted, isDark)
             stylePermBadge(pb.badgePermLocation, locGranted, isDark)
             stylePermBadge(pb.badgePermMic, micGranted, isDark)
+            stylePermBadge(pb.badgePermClipboard, clipboardGranted, isDark)
             pb.tvPermStorageSub.text = when {
                 BuildConfig.IS_PLAY_STORE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
                     "Bộ nhớ an toàn Android 10+ (Scoped MediaStore / SAF)"
@@ -1238,6 +1249,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         pb.permRowMic.setOnClickListener {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        pb.permRowClipboard.setOnClickListener {
+            if (getClipboardConsentState() == CLIPBOARD_GRANTED) {
+                setClipboardConsentState(CLIPBOARD_DENIED)
+                Toast.makeText(this, "Đã tắt quyền dán nhanh từ bộ nhớ tạm", Toast.LENGTH_SHORT).show()
+            } else {
+                setClipboardConsentState(CLIPBOARD_GRANTED)
+                Toast.makeText(this, "Đã cấp quyền dán nhanh từ bộ nhớ tạm", Toast.LENGTH_SHORT).show()
+            }
+            refreshStatuses()
         }
         pb.permRowStorage.setOnClickListener {
             val reqPerm = requiredStoragePermission()
@@ -3017,6 +3038,179 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
     }
 
+    private fun getClipboardConsentState(): String {
+        val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+        return when (prefs.getString(PREF_CLIPBOARD_CONSENT, CLIPBOARD_PROMPT)) {
+            CLIPBOARD_GRANTED -> CLIPBOARD_GRANTED
+            CLIPBOARD_DENIED -> CLIPBOARD_DENIED
+            else -> CLIPBOARD_PROMPT
+        }
+    }
+
+    private fun setClipboardConsentState(state: String) {
+        getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_CLIPBOARD_CONSENT, state)
+            .apply()
+    }
+
+    private fun readClipboardTextOnMainThread(): String {
+        fun readNow(): String = runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@runCatching ""
+            val clip = cm.primaryClip ?: return@runCatching ""
+            if (clip.itemCount <= 0) return@runCatching ""
+            clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        }.getOrDefault("")
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return readNow()
+        }
+        var result = ""
+        val latch = CountDownLatch(1)
+        runOnUiThread {
+            result = readNow()
+            latch.countDown()
+        }
+        latch.await(450, TimeUnit.MILLISECONDS)
+        return result
+    }
+
+    private fun writeClipboardTextOnMainThread(text: String): Boolean {
+        fun writeNow(): Boolean = runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@runCatching false
+            cm.setPrimaryClip(ClipData.newPlainText("Vô Úy", text))
+            true
+        }.getOrDefault(false)
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return writeNow()
+        }
+        var ok = false
+        val latch = CountDownLatch(1)
+        runOnUiThread {
+            ok = writeNow()
+            latch.countDown()
+        }
+        latch.await(450, TimeUnit.MILLISECONDS)
+        return ok
+    }
+
+    private fun finishPendingClipboardRequests(granted: Boolean) {
+        val text = if (granted) readClipboardTextOnMainThread() else ""
+        val payload = JSONObject().apply {
+            put("state", if (granted) CLIPBOARD_GRANTED else CLIPBOARD_DENIED)
+            put("text", text)
+        }.toString()
+        val ids = synchronized(pendingClipboardReqIds) {
+            val copy = pendingClipboardReqIds.toList()
+            pendingClipboardReqIds.clear()
+            isClipboardPromptVisible = false
+            copy
+        }
+        ids.forEach { reqId ->
+            clipboardResults[reqId] = payload
+        }
+        if (clipboardResults.size > 32) {
+            clipboardResults.keys.take(clipboardResults.size - 32).forEach { clipboardResults.remove(it) }
+        }
+    }
+
+    override fun onGetClipboardPermissionState(): String = getClipboardConsentState()
+
+    override fun onReadClipboardText(): String {
+        if (getClipboardConsentState() != CLIPBOARD_GRANTED) return ""
+        return readClipboardTextOnMainThread()
+    }
+
+    override fun onRequestClipboardReadAsync(): String {
+        val reqId = UUID.randomUUID().toString()
+        when (getClipboardConsentState()) {
+            CLIPBOARD_GRANTED -> {
+                val payload = JSONObject().apply {
+                    put("state", CLIPBOARD_GRANTED)
+                    put("text", readClipboardTextOnMainThread())
+                }.toString()
+                clipboardResults[reqId] = payload
+                return reqId
+            }
+            CLIPBOARD_DENIED -> {
+                val payload = JSONObject().apply {
+                    put("state", CLIPBOARD_DENIED)
+                    put("text", "")
+                }.toString()
+                clipboardResults[reqId] = payload
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Hãy bật quyền Bộ nhớ tạm trong Cài Đặt → Trung Tâm Cấp Quyền để dùng nút Dán nhanh",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                return reqId
+            }
+        }
+
+        val shouldShowDialog = synchronized(pendingClipboardReqIds) {
+            pendingClipboardReqIds.add(reqId)
+            if (isClipboardPromptVisible) {
+                false
+            } else {
+                isClipboardPromptVisible = true
+                true
+            }
+        }
+
+        if (shouldShowDialog) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    finishPendingClipboardRequests(false)
+                    return@runOnUiThread
+                }
+                var decided = false
+                val clipboardIcon = ContextCompat.getDrawable(this, R.drawable.ic_clipboard)?.mutate()?.apply {
+                    setTint(Color.parseColor(if (isCurrentThemeDark) "#D49090" else "#8C4A4A"))
+                }
+                MaterialAlertDialogBuilder(themedDialogContext())
+                    .setIcon(clipboardIcon)
+                    .setTitle("Cho phép dán từ bộ nhớ tạm?")
+                    .setMessage(
+                        "Ứng dụng con trong Vô Úy muốn đọc nội dung bạn vừa sao chép để nút Dán hoạt động tự động. " +
+                            "Bạn có thể bật hoặc tắt lại bất cứ lúc nào trong Trung Tâm Cấp Quyền."
+                    )
+                    .setPositiveButton("Cho phép") { _, _ ->
+                        decided = true
+                        setClipboardConsentState(CLIPBOARD_GRANTED)
+                        permissionsDialogRefresh?.invoke()
+                        // Chờ hộp thoại đóng hẳn để MainActivity lấy lại focus trước khi đọc Clipboard (an toàn Android 10-15 / HyperOS)
+                        mainHandler.postDelayed({
+                            finishPendingClipboardRequests(true)
+                        }, 140L)
+                    }
+                    .setNegativeButton("Từ chối") { _, _ ->
+                        decided = true
+                        setClipboardConsentState(CLIPBOARD_DENIED)
+                        permissionsDialogRefresh?.invoke()
+                        finishPendingClipboardRequests(false)
+                    }
+                    .setOnDismissListener {
+                        if (!decided) {
+                            finishPendingClipboardRequests(false)
+                        }
+                    }
+                    .show()
+            }
+        }
+        return reqId
+    }
+
+    override fun onPollClipboardReadResult(reqId: String): String {
+        return clipboardResults.remove(reqId) ?: ""
+    }
+
+    override fun onWriteClipboardText(text: String): Boolean {
+        return writeClipboardTextOnMainThread(text)
+    }
+
     private fun escapeJs(s: String): String =
         s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
 
@@ -3027,6 +3221,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         private const val THEME_SYSTEM = "system"
         private const val THEME_LIGHT = "light"
         private const val THEME_DARK = "dark"
+        private const val PREF_CLIPBOARD_CONSENT = "clipboard_paste_consent"
+        private const val CLIPBOARD_GRANTED = "granted"
+        private const val CLIPBOARD_DENIED = "denied"
+        private const val CLIPBOARD_PROMPT = "prompt"
         const val ACTION_OPEN_DOWNLOADS = "vn.io.vouy.app.ACTION_OPEN_DOWNLOADS"
         const val ACTION_AUTH_CALLBACK = "vn.io.vouy.app.ACTION_AUTH_CALLBACK"
         const val ACTION_CHECK_UPDATE = "vn.io.vouy.app.ACTION_CHECK_UPDATE"

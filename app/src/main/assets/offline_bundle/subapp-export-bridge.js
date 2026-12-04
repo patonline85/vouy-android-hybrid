@@ -226,4 +226,141 @@
             }
         }, { once: true });
     }
+
+    // 4. Cầu nối Bộ nhớ tạm (Clipboard readText / writeText) cho mọi ứng dụng con & iframe (*.vouy.io.vn)
+    // Khắc phục triệt để hạn chế Android WebView chặn navigator.clipboard.readText() trong iframe/WebView
+    if (typeof native.readClipboardText === 'function' && typeof native.requestClipboardReadAsync === 'function') {
+        function makeNotAllowedError(msg) {
+            try {
+                return new DOMException(msg || 'Clipboard access denied', 'NotAllowedError');
+            } catch (_e) {
+                const err = new Error(msg || 'Clipboard access denied');
+                err.name = 'NotAllowedError';
+                return err;
+            }
+        }
+
+        function nativeReadClipboardText() {
+            return new Promise((resolve, reject) => {
+                try {
+                    const state = typeof native.getClipboardPermissionState === 'function'
+                        ? String(native.getClipboardPermissionState() || '')
+                        : 'granted';
+
+                    if (state === 'granted') {
+                        resolve(String(native.readClipboardText() || ''));
+                        return;
+                    }
+
+                    const reqId = String(native.requestClipboardReadAsync() || '');
+                    if (!reqId) {
+                        reject(makeNotAllowedError('Không thể yêu cầu quyền bộ nhớ tạm.'));
+                        return;
+                    }
+
+                    const startedAt = Date.now();
+                    const timer = setInterval(() => {
+                        try {
+                            const raw = String(native.pollClipboardReadResult(reqId) || '');
+                            if (raw) {
+                                clearInterval(timer);
+                                const parsed = JSON.parse(raw);
+                                if (parsed && parsed.state === 'granted') {
+                                    resolve(String(parsed.text || ''));
+                                } else {
+                                    reject(makeNotAllowedError('Người dùng chưa cấp quyền dán từ bộ nhớ tạm.'));
+                                }
+                                return;
+                            }
+                            if (Date.now() - startedAt > 60000) {
+                                clearInterval(timer);
+                                reject(makeNotAllowedError('Hết thời gian chờ xác nhận quyền bộ nhớ tạm.'));
+                            }
+                        } catch (pollErr) {
+                            clearInterval(timer);
+                            reject(pollErr);
+                        }
+                    }, 120);
+                } catch (err) {
+                    reject(err);
+                }
+            });
+        }
+
+        function nativeWriteClipboardText(text) {
+            return new Promise((resolve, reject) => {
+                try {
+                    if (typeof native.writeClipboardText === 'function') {
+                        const ok = Boolean(native.writeClipboardText(String(text == null ? '' : text)));
+                        if (ok) {
+                            resolve();
+                            return;
+                        }
+                    }
+                    reject(makeNotAllowedError('Không thể sao chép vào bộ nhớ tạm.'));
+                } catch (err) {
+                    reject(err);
+                }
+            });
+        }
+
+        try {
+            if (window.Clipboard && window.Clipboard.prototype) {
+                Object.defineProperty(window.Clipboard.prototype, 'readText', {
+                    configurable: true,
+                    writable: true,
+                    value: nativeReadClipboardText
+                });
+                Object.defineProperty(window.Clipboard.prototype, 'writeText', {
+                    configurable: true,
+                    writable: true,
+                    value: nativeWriteClipboardText
+                });
+            }
+        } catch (_e) {}
+
+        try {
+            if (navigator.clipboard) {
+                try {
+                    Object.defineProperty(navigator.clipboard, 'readText', {
+                        configurable: true,
+                        writable: true,
+                        value: nativeReadClipboardText
+                    });
+                    Object.defineProperty(navigator.clipboard, 'writeText', {
+                        configurable: true,
+                        writable: true,
+                        value: nativeWriteClipboardText
+                    });
+                } catch (_e2) {}
+            } else {
+                Object.defineProperty(navigator, 'clipboard', {
+                    configurable: true,
+                    get() {
+                        return {
+                            readText: nativeReadClipboardText,
+                            writeText: nativeWriteClipboardText
+                        };
+                    }
+                });
+            }
+        } catch (_e) {}
+
+        try {
+            if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+                const origQuery = navigator.permissions.query.bind(navigator.permissions);
+                navigator.permissions.query = function (desc) {
+                    if (desc && (desc.name === 'clipboard-read' || desc.name === 'clipboard-write')) {
+                        const st = desc.name === 'clipboard-write'
+                            ? 'granted'
+                            : (typeof native.getClipboardPermissionState === 'function'
+                                ? String(native.getClipboardPermissionState() || 'prompt')
+                                : 'granted');
+                        return Promise.resolve({ state: st, onchange: null });
+                    }
+                    return origQuery(desc);
+                };
+            }
+        } catch (_e) {}
+    }
 })();

@@ -317,6 +317,77 @@
                     </LinearLayout>
 
                     <View
+                        android:id="@+id/divPermClipboard"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider" />
+
+                    <!-- 3b. Bộ nhớ tạm (Dán nhanh trong ứng dụng con) -->
+                    <LinearLayout
+                        android:id="@+id/permRowClipboard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp">
+
+                        <ImageView
+                            android:id="@+id/ivPermClipboard"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Bộ nhớ tạm"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_clipboard"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvPermClipboardTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Bộ nhớ tạm (Dán nhanh)"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvPermClipboardSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Cho phép nút Dán đọc liên kết đã sao chép trong ứng dụng con"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/badgePermClipboard"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="4dp"
+                            android:text="Cấp quyền"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <View
                         android:id="@+id/divPerm3"
                         android:layout_width="match_parent"
                         android:layout_height="1dp"

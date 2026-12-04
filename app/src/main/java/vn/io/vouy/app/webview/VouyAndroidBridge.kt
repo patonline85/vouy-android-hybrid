@@ -46,6 +46,11 @@ class VouyAndroidBridge(
         fun onFileExportError(fileName: String)
         fun onRequestGoogleSignIn(target: String)
         fun onRequestGoogleSignOut()
+        fun onGetClipboardPermissionState(): String
+        fun onReadClipboardText(): String
+        fun onRequestClipboardReadAsync(): String
+        fun onPollClipboardReadResult(reqId: String): String
+        fun onWriteClipboardText(text: String): Boolean
     }
 
     private fun isTrustedOrigin(): Boolean {
@@ -256,5 +261,35 @@ class VouyAndroidBridge(
     fun signOutGoogle() {
         if (!isTrustedOrigin()) return
         callbacks.onRequestGoogleSignOut()
+    }
+
+    @JavascriptInterface
+    fun getClipboardPermissionState(): String {
+        if (!isTrustedOrigin()) return "denied"
+        return callbacks.onGetClipboardPermissionState()
+    }
+
+    @JavascriptInterface
+    fun readClipboardText(): String {
+        if (!isTrustedOrigin()) return ""
+        return callbacks.onReadClipboardText()
+    }
+
+    @JavascriptInterface
+    fun requestClipboardReadAsync(): String {
+        if (!isTrustedOrigin()) return ""
+        return callbacks.onRequestClipboardReadAsync()
+    }
+
+    @JavascriptInterface
+    fun pollClipboardReadResult(reqId: String): String {
+        if (!isTrustedOrigin() || reqId.isBlank()) return ""
+        return callbacks.onPollClipboardReadResult(reqId)
+    }
+
+    @JavascriptInterface
+    fun writeClipboardText(text: String): Boolean {
+        if (!isTrustedOrigin()) return false
+        return callbacks.onWriteClipboardText(text)
     }
 }
