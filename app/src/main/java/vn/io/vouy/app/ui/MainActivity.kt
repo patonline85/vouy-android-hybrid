@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var isLibraryVisible: Boolean = false
     private var isBottomMenuHidden: Boolean = false
     private var isCurrentThemeDark: Boolean = false
+    private var lastNativeThemeSyncMs: Long = 0L
     private var isBridgeReady: Boolean = false
     private var isFirstPaintReady: Boolean = false
     private var splashStartMs: Long = 0L
@@ -334,15 +335,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         registerNetworkMonitor()
         VouyFirebaseMessagingService.syncTopicSubscriptions(this)
 
-        // Đồng bộ màu Native ngay theo chế độ Sáng/Tối đã lưu (không lệ thuộc Dark Mode hệ điều hành)
-        val savedTheme = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE).getString("theme_mode", "system")
-        val osDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val initialDark = when (savedTheme) {
-            "dark" -> true
-            "light" -> false
-            else -> osDark
-        }
-        applyLiveNativeTheme(initialDark)
+        // Đồng bộ màu Native ngay theo chế độ Hệ thống / Sáng / Tối đã lưu
+        val savedThemePref = getSavedThemePreference()
+        applyLiveNativeTheme(resolveEffectiveDark(savedThemePref))
 
         handleIncomingIntent(intent, isInitialLaunch = true)
 
@@ -379,10 +374,27 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         handleIncomingIntent(intent, isInitialLaunch = false)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (getSavedThemePreference() == THEME_SYSTEM) {
+            val osDark = isSystemDarkMode(newConfig)
+            applyLiveNativeTheme(osDark)
+            syncThemeToWeb(THEME_SYSTEM, osDark)
+            refreshActiveSheets()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         binding.mainWebView.onResume()
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
+        if (getSavedThemePreference() == THEME_SYSTEM) {
+            val osDark = isSystemDarkMode()
+            if (isCurrentThemeDark != osDark) {
+                applyLiveNativeTheme(osDark)
+                syncThemeToWeb(THEME_SYSTEM, osDark)
+            }
+        }
         refreshActiveSheets()
         // Nếu người dùng bấm Back đóng Chrome Custom Tabs giữa chừng -> tắt loadingOverlay bên Web ngay
         val staleNonce = pendingAuthNonce
@@ -600,6 +612,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             onPageFinishedCallback = { _, _ ->
                 isFirstPaintReady = true
                 pushSafeAreaToWeb()
+                val pref = getSavedThemePreference()
+                val targetDark = resolveEffectiveDark(pref)
+                if (isCurrentThemeDark != targetDark) applyLiveNativeTheme(targetDark)
+                syncThemeToWeb(pref, targetDark)
                 pushDownloadStatesToWeb()
                 pushAudioStateToWeb(audioController.state.value)
                 pendingDeepLinkUrl?.let { target ->
@@ -1504,18 +1520,45 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             ).forEach { it.imageTintList = ColorStateList.valueOf(mutedColor) }
 
             listOf(
-                sb.switchDarkMode, sb.switchRemindLunar, sb.switchRemindChant,
+                sb.switchRemindLunar, sb.switchRemindChant,
                 sb.switchPushRadio, sb.switchPushBlog, sb.switchWifiOnly
             ).forEach { styleVouySwitch(it, isDark) }
 
             sb.tvChantTimeBadge.setTextColor(clayColor)
             sb.tvChantTimeBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
 
-            sb.ivThemeIcon.setImageResource(if (isDark) R.drawable.ic_theme_sun else R.drawable.ic_theme_moon)
-            sb.tvThemeSub.text = if (isDark) {
-                "Đang dùng nền Tối Trầm Hương • Dịu mắt ban đêm"
-            } else {
-                "Đang dùng nền Sáng Giấy Dó • Đồng bộ toàn ứng dụng"
+            // Cập nhật thanh chọn 3 chế độ: Hệ thống / Sáng / Tối
+            val themePref = getSavedThemePreference()
+            val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
+            val segBgColor = Color.parseColor(if (isDark) "#221C1C" else "#F2ECE1")
+            sb.themeSegmentContainer.backgroundTintList = ColorStateList.valueOf(segBgColor)
+
+            val segItems = listOf(
+                THEME_SYSTEM to sb.btnThemeSystem,
+                THEME_LIGHT to sb.btnThemeLight,
+                THEME_DARK to sb.btnThemeDark
+            )
+            segItems.forEach { (modeKey, btn) ->
+                val selected = themePref == modeKey
+                btn.backgroundTintList = ColorStateList.valueOf(if (selected) clayColor else Color.TRANSPARENT)
+                btn.setTextColor(if (selected) onClayColor else inkColor)
+            }
+
+            sb.ivThemeIcon.setImageResource(
+                when (themePref) {
+                    THEME_SYSTEM -> R.drawable.ic_theme_auto
+                    THEME_DARK -> R.drawable.ic_theme_moon
+                    else -> R.drawable.ic_theme_sun
+                }
+            )
+            sb.tvThemeSub.text = when (themePref) {
+                THEME_SYSTEM -> if (isDark) {
+                    "Đang theo hệ thống Android (Nền Tối)"
+                } else {
+                    "Đang theo hệ thống Android (Nền Sáng)"
+                }
+                THEME_DARK -> "Luôn dùng nền Tối Trầm Hương • Dịu mắt ban đêm"
+                else -> "Luôn dùng nền Sáng Giấy Dó • Đồng bộ toàn ứng dụng"
             }
         }
 
@@ -1529,7 +1572,6 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val remindChant = prefs.getBoolean("remind_daily_chant", false)
 
             isBindingState = true
-            sb.switchDarkMode.isChecked = isDark
             sb.switchRemindLunar.isChecked = prefs.getBoolean("remind_lunar", true)
             sb.switchRemindChant.isChecked = remindChant
             sb.switchPushRadio.isChecked = prefs.getBoolean("push_radio", true)
@@ -1619,18 +1661,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         sb.btnSettingsClose.setOnClickListener { sheet.dismiss() }
 
-        // Chuyển đổi Giao diện Sáng / Tối trực tiếp đồng bộ cả Native + WebView + toàn bộ ứng dụng con
-        sb.rowDarkMode.setOnClickListener { sb.switchDarkMode.toggle() }
-        sb.switchDarkMode.setOnCheckedChangeListener { _, isChecked ->
-            if (isBindingState) return@setOnCheckedChangeListener
-            val mode = if (isChecked) "dark" else "light"
-            prefs.edit().putString("theme_mode", mode).apply()
-            applyLiveNativeTheme(isChecked)
-            binding.mainWebView.evaluateJavascript(
-                "window.VouyTheme && window.VouyTheme.set('$mode');",
-                null
-            )
-            refreshSettingsUi()
+        // Chuyển đổi Giao diện 3 chế độ (Hệ thống / Sáng / Tối) đồng bộ tức thì Native + WebView + mọi ứng dụng con
+        sb.btnThemeSystem.setOnClickListener {
+            applyUserThemePreference(THEME_SYSTEM, syncWeb = true)
+        }
+        sb.btnThemeLight.setOnClickListener {
+            applyUserThemePreference(THEME_LIGHT, syncWeb = true)
+        }
+        sb.btnThemeDark.setOnClickListener {
+            applyUserThemePreference(THEME_DARK, syncWeb = true)
         }
 
         // Các công tắc Thông báo & Nhắc tu học — tự động lưu ngay lập tức
@@ -2690,11 +2729,71 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     // BridgeCallbacks
     // =========================================================================
 
+    private fun getSavedThemePreference(): String =
+        getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .getString("theme_mode", THEME_SYSTEM)
+            ?.takeIf { it == THEME_SYSTEM || it == THEME_LIGHT || it == THEME_DARK }
+            ?: THEME_SYSTEM
+
+    private fun isSystemDarkMode(config: Configuration = resources.configuration): Boolean =
+        (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun resolveEffectiveDark(prefMode: String, config: Configuration = resources.configuration): Boolean =
+        when (prefMode) {
+            THEME_DARK -> true
+            THEME_LIGHT -> false
+            else -> isSystemDarkMode(config)
+        }
+
+    private fun syncThemeToWeb(prefMode: String, targetDark: Boolean) {
+        lastNativeThemeSyncMs = System.currentTimeMillis()
+        val resolved = if (targetDark) "dark" else "light"
+        val js = """
+            (function(){
+                if (window.__VOUY_APPLY_NATIVE_THEME__) {
+                    window.__VOUY_APPLY_NATIVE_THEME__('$prefMode', '$resolved');
+                    return;
+                }
+                try {
+                    if ('$prefMode' === 'system') {
+                        try { localStorage.removeItem('theme'); } catch(_e){}
+                        if (window.VouyTheme && typeof window.VouyTheme.apply === 'function') {
+                            window.VouyTheme.apply('$resolved', { propagate: true });
+                            return;
+                        }
+                    }
+                    if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
+                        window.VouyTheme.set('$resolved');
+                    }
+                } catch(_e){}
+            })();
+        """.trimIndent()
+        binding.mainWebView.evaluateJavascript(js, null)
+    }
+
+    private fun applyUserThemePreference(prefMode: String, syncWeb: Boolean = true) {
+        val cleanPref = prefMode.takeIf { it == THEME_SYSTEM || it == THEME_LIGHT || it == THEME_DARK } ?: THEME_SYSTEM
+        getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString("theme_mode", cleanPref)
+            .apply()
+        val targetDark = resolveEffectiveDark(cleanPref)
+        applyLiveNativeTheme(targetDark)
+        if (syncWeb) {
+            syncThemeToWeb(cleanPref, targetDark)
+        }
+        refreshActiveSheets()
+    }
+
     override fun onBridgeReady() {
         runOnUiThread {
             isBridgeReady = true
             isFirstPaintReady = true
             ensureWebSidebarObserver()
+            val pref = getSavedThemePreference()
+            val targetDark = resolveEffectiveDark(pref)
+            if (isCurrentThemeDark != targetDark) applyLiveNativeTheme(targetDark)
+            syncThemeToWeb(pref, targetDark)
             pendingNavCommand?.let { (action, url, title) ->
                 pendingNavCommand = null
                 executeWebNavigationJs(action, url, title)
@@ -2704,10 +2803,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     override fun onThemeChanged(mode: String) {
         runOnUiThread {
+            if (System.currentTimeMillis() - lastNativeThemeSyncMs < 1000L) return@runOnUiThread
+            if (!isBridgeReady && getSavedThemePreference() == THEME_SYSTEM) {
+                val osDark = isSystemDarkMode()
+                applyLiveNativeTheme(osDark)
+                syncThemeToWeb(THEME_SYSTEM, osDark)
+                return@runOnUiThread
+            }
             val isDark = mode == "dark"
+            val newPref = if (isDark) THEME_DARK else THEME_LIGHT
             getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
                 .edit()
-                .putString("theme_mode", if (isDark) "dark" else "light")
+                .putString("theme_mode", newPref)
                 .apply()
             applyLiveNativeTheme(isDark)
             refreshActiveSheets()
@@ -2917,6 +3024,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         private const val HOME_URL = "https://vouy.io.vn/"
         private const val FILTER_ALL = "__ALL__"
         private const val FILTER_DOWNLOADING = "__DOWNLOADING__"
+        private const val THEME_SYSTEM = "system"
+        private const val THEME_LIGHT = "light"
+        private const val THEME_DARK = "dark"
         const val ACTION_OPEN_DOWNLOADS = "vn.io.vouy.app.ACTION_OPEN_DOWNLOADS"
         const val ACTION_AUTH_CALLBACK = "vn.io.vouy.app.ACTION_AUTH_CALLBACK"
         const val ACTION_CHECK_UPDATE = "vn.io.vouy.app.ACTION_CHECK_UPDATE"

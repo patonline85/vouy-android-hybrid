@@ -106,14 +106,37 @@
         return null; // Chưa xác định -> tuyệt đối KHÔNG tự đoán thành 'light'
     }
 
+    let suppressNativeThemeEchoUntil = 0;
+
     function notifyNativeTheme(mode) {
         if (mode !== 'dark' && mode !== 'light') return;
+        if (Date.now() < suppressNativeThemeEchoUntil) return;
         try {
             native.onThemeChanged?.(mode);
         } catch (_e) {}
     }
 
+    window.__VOUY_APPLY_NATIVE_THEME__ = function (prefMode, resolvedMode) {
+        const target = resolvedMode === 'dark' ? 'dark' : 'light';
+        suppressNativeThemeEchoUntil = Date.now() + 900;
+        try {
+            if (prefMode === 'system') {
+                try { localStorage.removeItem('theme'); } catch (_e) {}
+                if (window.VouyTheme && typeof window.VouyTheme.apply === 'function') {
+                    window.VouyTheme.apply(target, { propagate: true });
+                    return true;
+                }
+            }
+            if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
+                window.VouyTheme.set(target);
+                return true;
+            }
+        } catch (_e) {}
+        return false;
+    };
+
     window.addEventListener('vouy:theme-change', (ev) => {
+        if (Date.now() < suppressNativeThemeEchoUntil) return;
         const m = ev?.detail?.theme || resolveConfirmedWebTheme();
         if (m) notifyNativeTheme(m);
     });
@@ -1005,10 +1028,7 @@
         syncLpdshvCalendarToNative();
         syncAuthStateToNative();
 
-        // Chỉ đồng bộ theme sau khi DOM & vouy-theme.js đã áp xong (Fix Bug 1 triệt để)
-        const confirmedTheme = resolveConfirmedWebTheme();
-        if (confirmedTheme) notifyNativeTheme(confirmedTheme);
-
+        // Giao quyền đồng bộ theme khởi động cho Android Native (hỗ trợ đầy đủ Theo hệ thống / Sáng / Tối)
         try { native.onBridgeReady?.(); } catch (_e) {}
         try { native.requestDownloadStates?.(); } catch (_e) {}
 

@@ -35,12 +35,10 @@ class VouyApplication : Application() {
     }
 
     private fun applySavedNightModeBeforeUi() {
-        val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
-        when (prefs.getString("theme_mode", "system")) {
-            "dark" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
-            "light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
-            else -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        }
+        // Luôn giữ FOLLOW_SYSTEM để Android trả về chính xác trạng thái Sáng/Tối thực tế của hệ điều hành
+        // và bắn onConfigurationChanged tức thì khi người dùng đổi Dark Mode hệ thống.
+        // Chế độ Sáng / Tối thủ công được MainActivity áp dụng độc lập qua applyLiveNativeTheme() không cần recreate Activity.
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
     }
 
     private fun createNotificationChannels() {
