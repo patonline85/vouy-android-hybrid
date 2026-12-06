@@ -29,12 +29,14 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -44,6 +46,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -1437,20 +1440,35 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 currentSearchQuery = s?.toString()?.trim().orEmpty()
                 renderFilteredDownloads()
+                updateSearchButtonTint()
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
-        lib.chipGroupFilter.setOnCheckedStateChangeListener { _, checkedIds ->
+        lib.etSearchDownloads.setOnEditorActionListener { v, _, _ ->
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(v.windowToken, 0)
+            v.clearFocus()
+            true
+        }
+
+        lib.btnToggleSearch.setOnClickListener {
+            val isOpen = lib.searchBarContainer.visibility == View.VISIBLE
+            setLibrarySearchVisible(!isOpen)
+        }
+
+        lib.btnCloseSearch.setOnClickListener {
+            setLibrarySearchVisible(false)
+        }
+
+        lib.cardSelectPlaylist.setOnClickListener {
+            showLibraryPlaylistSelectorSheet()
+        }
+
+        lib.btnBackToAllTracks.setOnClickListener {
             selectedCustomPlaylistId = null
-            currentFilterCategory = when (checkedIds.firstOrNull()) {
-                R.id.chipDoiSong -> "phat-phap-trong-doi-song"
-                R.id.chipPhapThoai -> "phap-thoai"
-                R.id.chipNhac -> "nhac-phat-giao"
-                R.id.chipDownloading -> FILTER_DOWNLOADING
-                else -> FILTER_ALL
-            }
-            renderCustomPlaylistChips()
+            currentFilterCategory = FILTER_ALL
+            updateLibrarySelectorUi()
             renderFilteredDownloads()
         }
 
@@ -1476,6 +1494,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 .setPositiveButton("Xóa playlist") { _, _ ->
                     VouyApplication.instance.downloadRepository.deletePlaylist(active.id)
                     if (selectedCustomPlaylistId == active.id) selectedCustomPlaylistId = null
+                    updateLibrarySelectorUi()
+                    renderFilteredDownloads()
                     Toast.makeText(this, "Đã xóa playlist ${active.name}", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Hủy", null)
@@ -1614,7 +1634,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 val newId = VouyApplication.instance.downloadRepository.createPlaylist(name, initialIds)
                 if (newId > 0L) {
                     selectedCustomPlaylistId = newId
-                    renderCustomPlaylistChips()
+                    updateLibrarySelectorUi()
                     renderFilteredDownloads()
                     Toast.makeText(this, "Đã tạo playlist \"$name\"", Toast.LENGTH_SHORT).show()
                     if (preselectTrackId == null && completedTracks.isNotEmpty()) {
@@ -1723,64 +1743,283 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             .show()
     }
 
-    private fun renderCustomPlaylistChips() {
+    private fun setLibrarySearchVisible(visible: Boolean) {
         val lib = binding.libraryPanel
-        val container = lib.playlistChipsContainer
-        container.removeAllViews()
-
-        val playlists = allPlaylistsCache
-        if (playlists.isEmpty()) {
-            lib.playlistChipsScroll.visibility = View.GONE
-            lib.activePlaylistBar.visibility = View.GONE
-            return
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        if (visible) {
+            lib.searchBarContainer.visibility = View.VISIBLE
+            lib.etSearchDownloads.requestFocus()
+            lib.etSearchDownloads.post {
+                imm?.showSoftInput(lib.etSearchDownloads, InputMethodManager.SHOW_IMPLICIT)
+            }
+        } else {
+            if (!lib.etSearchDownloads.text.isNullOrEmpty()) {
+                lib.etSearchDownloads.setText("")
+            }
+            currentSearchQuery = ""
+            lib.etSearchDownloads.clearFocus()
+            imm?.hideSoftInputFromWindow(lib.etSearchDownloads.windowToken, 0)
+            lib.searchBarContainer.visibility = View.GONE
+            renderFilteredDownloads()
         }
+        updateSearchButtonTint()
+    }
 
-        lib.playlistChipsScroll.visibility = View.VISIBLE
-        val density = resources.displayMetrics.density
+    private fun updateSearchButtonTint() {
+        val lib = binding.libraryPanel
         val isDark = isCurrentThemeDark
         val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
         val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
-        val pillBgColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
-        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+        val isActive = lib.searchBarContainer.visibility == View.VISIBLE || currentSearchQuery.isNotBlank()
+        lib.btnToggleSearch.backgroundTintList = ColorStateList.valueOf(if (isActive) clayColor else pillBgColor)
+        lib.btnToggleSearch.imageTintList = ColorStateList.valueOf(if (isActive) onClayColor else clayColor)
+    }
 
+    private fun countTracksForCategory(categoryKey: String): Int = when (categoryKey) {
+        FILTER_ALL -> allTracksCache.size
+        FILTER_DOWNLOADING -> allTracksCache.count {
+            it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.FAILED
+        }
+        else -> allTracksCache.count { it.category == categoryKey }
+    }
+
+    private fun updateLibrarySelectorUi() {
+        val lib = binding.libraryPanel
         val completedIds = allTracksCache.filter { it.status == DownloadStatus.COMPLETED }.map { it.id }.toSet()
+        val activePl = selectedCustomPlaylistId?.let { pid -> allPlaylistsCache.find { it.id == pid } }
 
-        playlists.forEach { pl ->
-            val validCount = pl.trackIds.count { it in completedIds }
-            val isSelected = selectedCustomPlaylistId == pl.id
-            val pill = TextView(this).apply {
-                text = "♫ ${pl.name} ($validCount)"
-                textSize = 12f
+        if (activePl != null) {
+            val validCount = activePl.trackIds.count { it in completedIds }
+            lib.tvSelectedPlaylistLabel.text = "♫ ${activePl.name} ($validCount)"
+            lib.activePlaylistBar.visibility = View.VISIBLE
+            lib.btnEditPlaylistTracks.visibility = View.VISIBLE
+            lib.btnRenamePlaylist.visibility = View.VISIBLE
+            lib.btnDeletePlaylist.visibility = View.VISIBLE
+            return
+        }
+
+        val count = countTracksForCategory(currentFilterCategory)
+        val label = when (currentFilterCategory) {
+            "phat-phap-trong-doi-song" -> "Phật Pháp Đời Sống ($count)"
+            "phap-thoai" -> "Trích Đoạn Pháp Thoại ($count)"
+            "nhac-phat-giao" -> "Nhạc Phật Giáo ($count)"
+            FILTER_DOWNLOADING -> "Đang tải ($count)"
+            else -> "Tất cả ($count)"
+        }
+        lib.tvSelectedPlaylistLabel.text = label
+
+        if (currentFilterCategory == FILTER_ALL) {
+            lib.activePlaylistBar.visibility = View.GONE
+        } else {
+            lib.activePlaylistBar.visibility = View.VISIBLE
+            lib.btnEditPlaylistTracks.visibility = View.GONE
+            lib.btnRenamePlaylist.visibility = View.GONE
+            lib.btnDeletePlaylist.visibility = View.GONE
+        }
+    }
+
+    private fun showLibraryPlaylistSelectorSheet() {
+        if (isFinishing || isDestroyed) return
+        val isDark = isCurrentThemeDark
+        val themeRes = if (isDark) R.style.Theme_Vouy_BottomSheet_Dark else R.style.Theme_Vouy_BottomSheet_Light
+        val sheet = BottomSheetDialog(this, themeRes)
+        val ctx = themedDialogContext()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
+        val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_sheet_top_rounded)
+            backgroundTintList = ColorStateList.valueOf(paperColor)
+            setPadding(dp(16), dp(10), dp(16), dp(18))
+        }
+
+        // Thanh kéo nhỏ phía trên
+        val handle = View(ctx).apply {
+            setBackgroundResource(R.drawable.bg_pill_soft)
+            backgroundTintList = ColorStateList.valueOf(dividerColor)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(12)
+            }
+        }
+        root.addView(handle)
+
+        // Tiêu đề sheet
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val titleView = TextView(ctx).apply {
+            text = "Chọn Danh Sách / Playlist"
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(inkColor)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = TextView(ctx).apply {
+            text = "Đóng"
+            textSize = 12.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(clayColor)
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            setOnClickListener { sheet.dismiss() }
+        }
+        header.addView(titleView)
+        header.addView(closeBtn)
+        root.addView(header)
+
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val listWrap = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        fun addSectionLabel(textLabel: String, actionText: String? = null, onAction: (() -> Unit)? = null) {
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(8), dp(4), dp(6))
+            }
+            val tv = TextView(ctx).apply {
+                text = textLabel
+                textSize = 11.5f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
-                setBackgroundResource(R.drawable.bg_pill_soft)
-                backgroundTintList = ColorStateList.valueOf(if (isSelected) clayColor else pillBgColor)
-                setTextColor(if (isSelected) onClayColor else inkColor)
+                setTextColor(clayColor)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(tv)
+            if (actionText != null && onAction != null) {
+                val act = TextView(ctx).apply {
+                    text = actionText
+                    textSize = 11.5f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(clayColor)
+                    setBackgroundResource(R.drawable.bg_pill_soft)
+                    backgroundTintList = ColorStateList.valueOf(pillBgColor)
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    setOnClickListener {
+                        sheet.dismiss()
+                        onAction()
+                    }
+                }
+                row.addView(act)
+            }
+            listWrap.addView(row)
+        }
+
+        fun addOptionRow(title: String, countText: String, selected: Boolean, onClick: () -> Unit) {
+            val rowBg = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 12f * density
+                setColor(if (selected) pillBgColor else surfaceColor)
+                setStroke(dp(1), if (selected) clayColor else dividerColor)
+            }
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rowBg
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(6) }
                 isClickable = true
                 isFocusable = true
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    marginEnd = (7 * density).toInt()
-                }
                 setOnClickListener {
-                    selectedCustomPlaylistId = if (selectedCustomPlaylistId == pl.id) null else pl.id
-                    renderCustomPlaylistChips()
+                    sheet.dismiss()
+                    onClick()
+                }
+            }
+            val tvTitle = TextView(ctx).apply {
+                text = title
+                textSize = 13.5f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(typeface, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(if (selected) clayColor else inkColor)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8)
+                }
+            }
+            val tvCount = TextView(ctx).apply {
+                text = if (selected) "$countText  ✓" else countText
+                textSize = 12f
+                maxLines = 1
+                setTypeface(typeface, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(if (selected) clayColor else mutedColor)
+            }
+            row.addView(tvTitle)
+            row.addView(tvCount)
+            listWrap.addView(row)
+        }
+
+        // Nhóm 1: Danh sách mặc định (luôn có 'Tất cả' đứng đầu tiên)
+        addSectionLabel("DANH SÁCH PHÂN LOẠI")
+        val builtInOptions = listOf(
+            Triple(FILTER_ALL, "Tất cả bài đã tải", countTracksForCategory(FILTER_ALL)),
+            Triple("phat-phap-trong-doi-song", "Phật Pháp trong Đời Sống", countTracksForCategory("phat-phap-trong-doi-song")),
+            Triple("phap-thoai", "Trích Đoạn Pháp Thoại", countTracksForCategory("phap-thoai")),
+            Triple("nhac-phat-giao", "Nhạc Phật Giáo", countTracksForCategory("nhac-phat-giao")),
+            Triple(FILTER_DOWNLOADING, "Đang tải / Chờ tải", countTracksForCategory(FILTER_DOWNLOADING))
+        )
+        builtInOptions.forEach { (key, title, count) ->
+            val isSelected = selectedCustomPlaylistId == null && currentFilterCategory == key
+            addOptionRow(title, "$count bài", isSelected) {
+                selectedCustomPlaylistId = null
+                currentFilterCategory = key
+                updateLibrarySelectorUi()
+                renderFilteredDownloads()
+            }
+        }
+
+        // Nhóm 2: Playlist riêng của người dùng
+        addSectionLabel("PLAYLIST CỦA BẠN", "+ Tạo mới") {
+            showCreatePlaylistDialog()
+        }
+        val completedIds = allTracksCache.filter { it.status == DownloadStatus.COMPLETED }.map { it.id }.toSet()
+        if (allPlaylistsCache.isEmpty()) {
+            val emptyHint = TextView(ctx).apply {
+                text = "Chưa có playlist riêng. Bấm '+ Tạo mới' để sắp xếp danh sách nghe theo ý thích."
+                textSize = 12f
+                setTextColor(mutedColor)
+                setPadding(dp(6), dp(4), dp(6), dp(10))
+            }
+            listWrap.addView(emptyHint)
+        } else {
+            allPlaylistsCache.forEach { pl ->
+                val validCount = pl.trackIds.count { it in completedIds }
+                val isSelected = selectedCustomPlaylistId == pl.id
+                addOptionRow("♫ ${pl.name}", "$validCount bài", isSelected) {
+                    selectedCustomPlaylistId = pl.id
+                    updateLibrarySelectorUi()
                     renderFilteredDownloads()
                 }
             }
-            container.addView(pill)
         }
 
-        val activePl = playlists.find { it.id == selectedCustomPlaylistId }
-        if (activePl != null) {
-            val validCount = activePl.trackIds.count { it in completedIds }
-            lib.activePlaylistBar.visibility = View.VISIBLE
-            lib.tvActivePlaylistInfo.text = "♫ ${activePl.name} • $validCount bài"
-        } else {
-            lib.activePlaylistBar.visibility = View.GONE
-        }
+        scroll.addView(listWrap)
+        root.addView(scroll)
+        sheet.setContentView(root)
+        configureVouyBottomSheet(sheet, listWrap)
+        runCatching { sheet.show() }
     }
 
     private fun showSettingsDialog() {
@@ -2592,7 +2831,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 launch {
                     VouyApplication.instance.downloadRepository.tracks.collect { tracks ->
                         allTracksCache = tracks
-                        renderCustomPlaylistChips()
+                        updateLibrarySelectorUi()
                         renderFilteredDownloads()
                         pushDownloadStatesToWeb()
                     }
@@ -2603,7 +2842,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         if (selectedCustomPlaylistId != null && playlists.none { it.id == selectedCustomPlaylistId }) {
                             selectedCustomPlaylistId = null
                         }
-                        renderCustomPlaylistChips()
+                        updateLibrarySelectorUi()
                         renderFilteredDownloads()
                     }
                 }
@@ -2658,16 +2897,36 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.rvDownloadedTracks.visibility = if (filtered.isEmpty()) View.GONE else View.VISIBLE
 
         if (filtered.isEmpty()) {
-            if (activePlaylist != null) {
-                lib.tvEmptyTitle.text = "Playlist \"${activePlaylist.name}\" chưa có bài nào"
-                lib.tvEmptySub.text = "Chạm nút 'Chọn bài' ở phía trên để thêm các bài Pháp Thoại đã tải vào danh sách phát này."
-                lib.btnGoToRadio.text = "Chọn bài vào Playlist"
-                lib.btnGoToRadio.setOnClickListener { showEditPlaylistTracksDialog(activePlaylist) }
-            } else {
-                lib.tvEmptyTitle.text = "Chưa có Pháp Thoại nào trong máy"
-                lib.tvEmptySub.text = "Chạm biểu tượng Tải xuống bên cạnh mỗi bài Pháp Thoại ở Trang Chủ hoặc Radio để nghe ngoại tuyến không cần mạng."
-                lib.btnGoToRadio.text = "Mở Radio Pháp Thoại"
-                lib.btnGoToRadio.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_radio }
+            when {
+                currentSearchQuery.isNotBlank() -> {
+                    lib.tvEmptyTitle.text = "Không tìm thấy bài phù hợp"
+                    lib.tvEmptySub.text = "Không có bài nào khớp với từ khóa \"$currentSearchQuery\" trong danh sách đang chọn."
+                    lib.btnGoToRadio.text = "Xóa tìm kiếm"
+                    lib.btnGoToRadio.setOnClickListener { setLibrarySearchVisible(false) }
+                }
+                activePlaylist != null -> {
+                    lib.tvEmptyTitle.text = "Playlist \"${activePlaylist.name}\" chưa có bài nào"
+                    lib.tvEmptySub.text = "Chạm nút 'Chọn bài' ở phía trên để thêm các bài Pháp Thoại đã tải vào danh sách phát này."
+                    lib.btnGoToRadio.text = "Chọn bài vào Playlist"
+                    lib.btnGoToRadio.setOnClickListener { showEditPlaylistTracksDialog(activePlaylist) }
+                }
+                currentFilterCategory != FILTER_ALL -> {
+                    lib.tvEmptyTitle.text = "Chưa có bài trong danh mục này"
+                    lib.tvEmptySub.text = "Bạn có thể quay về danh sách Tất cả để xem toàn bộ Pháp Thoại đã tải trong máy."
+                    lib.btnGoToRadio.text = "Xem tất cả bài đã tải"
+                    lib.btnGoToRadio.setOnClickListener {
+                        selectedCustomPlaylistId = null
+                        currentFilterCategory = FILTER_ALL
+                        updateLibrarySelectorUi()
+                        renderFilteredDownloads()
+                    }
+                }
+                else -> {
+                    lib.tvEmptyTitle.text = "Chưa có Pháp Thoại nào trong máy"
+                    lib.tvEmptySub.text = "Chạm biểu tượng Tải xuống bên cạnh mỗi bài Pháp Thoại ở Trang Chủ hoặc Radio để nghe ngoại tuyến không cần mạng."
+                    lib.btnGoToRadio.text = "Mở Radio Pháp Thoại"
+                    lib.btnGoToRadio.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_radio }
+                }
             }
         }
     }
@@ -2704,6 +2963,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (isLibraryVisible) {
+                    if (binding.libraryPanel.searchBarContainer.visibility == View.VISIBLE) {
+                        setLibrarySearchVisible(false)
+                        return
+                    }
                     setLibraryVisible(false)
                     binding.bottomNav.selectedItemId = R.id.nav_home
                     return
@@ -2743,6 +3006,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         if (visible) {
             setBottomMenuHidden(hidden = false, showHud = false)
             renderFilteredDownloads()
+        } else if (binding.libraryPanel.searchBarContainer.visibility == View.VISIBLE) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(binding.libraryPanel.etSearchDownloads.windowToken, 0)
+            binding.libraryPanel.etSearchDownloads.clearFocus()
         }
     }
 
@@ -3145,19 +3412,32 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.btnPlayAllOffline.setTextColor(onClayColor)
         lib.btnOpenSettings.imageTintList = ColorStateList.valueOf(clayColor)
         lib.btnOpenSettings.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        updateSearchButtonTint()
 
+        lib.searchBarContainer.setCardBackgroundColor(surfaceColor)
+        lib.searchBarContainer.strokeColor = dividerColor
+        lib.ivSearchInputIcon.imageTintList = ColorStateList.valueOf(mutedColor)
         lib.etSearchDownloads.setTextColor(inkColor)
         lib.etSearchDownloads.setHintTextColor(mutedColor)
-        lib.etSearchDownloads.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        lib.btnCloseSearch.imageTintList = ColorStateList.valueOf(mutedColor)
 
-        lib.tvPlaylistSectionLabel.setTextColor(inkColor)
+        lib.cardSelectPlaylist.setCardBackgroundColor(surfaceColor)
+        lib.cardSelectPlaylist.strokeColor = dividerColor
+        lib.ivSelectPlaylistIcon.imageTintList = ColorStateList.valueOf(clayColor)
+        lib.tvSelectedPlaylistLabel.setTextColor(inkColor)
+        lib.ivSelectPlaylistArrow.imageTintList = ColorStateList.valueOf(clayColor)
+
+        lib.btnCreatePlaylist.backgroundTintList = ColorStateList.valueOf(surfaceColor)
+        lib.btnCreatePlaylist.strokeColor = ColorStateList.valueOf(dividerColor)
         lib.btnCreatePlaylist.setTextColor(clayColor)
-        lib.btnCreatePlaylist.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        lib.btnCreatePlaylist.iconTint = ColorStateList.valueOf(clayColor)
+
         lib.activePlaylistBar.backgroundTintList = ColorStateList.valueOf(pillBgColor)
-        lib.tvActivePlaylistInfo.setTextColor(inkColor)
+        lib.btnBackToAllTracks.backgroundTintList = ColorStateList.valueOf(clayColor)
+        lib.btnBackToAllTracks.setTextColor(onClayColor)
         lib.btnEditPlaylistTracks.setTextColor(clayColor)
         lib.btnRenamePlaylist.setTextColor(mutedColor)
-        renderCustomPlaylistChips()
+        updateLibrarySelectorUi()
 
         lib.storageLocationBar.backgroundTintList = ColorStateList.valueOf(pillBgColor)
         lib.tvStorageLocationLabel.setTextColor(inkColor)
@@ -3168,28 +3448,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.btnGoToRadio.backgroundTintList = ColorStateList.valueOf(clayColor)
         lib.btnGoToRadio.setTextColor(onClayColor)
 
-        // 3. Đồng bộ 5 Chip lọc chuyên mục theo tông Đất Đỏ / Giấy Dó (loại bỏ màu tím mặc định của Material)
-        val chipBgStates = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(clayColor, surfaceColor)
-        )
-        val chipTextStates = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(onClayColor, inkColor)
-        )
-        val chipStrokeStates = ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(clayColor, dividerColor)
-        )
-        listOf(lib.chipAll, lib.chipDoiSong, lib.chipPhapThoai, lib.chipNhac, lib.chipDownloading).forEach { chip ->
-            chip.chipBackgroundColor = chipBgStates
-            chip.setTextColor(chipTextStates)
-            chip.checkedIconTint = ColorStateList.valueOf(onClayColor)
-            chip.chipStrokeColor = chipStrokeStates
-            chip.chipStrokeWidth = resources.displayMetrics.density * 1f
-        }
-
-        // 4. Cập nhật toàn bộ thẻ bài Pháp Thoại trong RecyclerView
+        // 3. Cập nhật toàn bộ thẻ bài Pháp Thoại trong RecyclerView
         downloadedAdapter.setDarkTheme(isDark)
 
         // 5. Thanh trạng thái & thanh điều hướng hệ thống

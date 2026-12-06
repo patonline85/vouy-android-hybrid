@@ -14,8 +14,8 @@
         android:background="@color/vouy_surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="14dp">
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="12dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -27,9 +27,11 @@
                 android:id="@+id/tvLibraryHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="Pháp Thoại Đã Tải Về"
                 android:textColor="@color/vouy_ink"
-                android:textSize="19sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -37,33 +39,50 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
                 android:text="0 bài • 0 MB • Nghe mọi lúc không cần mạng"
                 android:textColor="@color/vouy_ink_muted"
-                android:textSize="12sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
+
+        <!-- Nút kính lúp thu gọn: chỉ bấm vào mới thả ô gõ từ khóa tìm kiếm -->
+        <ImageButton
+            android:id="@+id/btnToggleSearch"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill_soft"
+            android:contentDescription="Tìm kiếm pháp thoại đã tải"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_search"
+            app:tint="@color/vouy_clay" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnPlayAllOffline"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="36dp"
             android:layout_marginEnd="6dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="12dp"
+            android:paddingHorizontal="11dp"
             android:text="Phát tất cả"
             android:textColor="@color/vouy_on_clay"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             app:backgroundTint="@color/vouy_clay"
             app:cornerRadius="12dp" />
 
         <ImageButton
             android:id="@+id/btnOpenSettings"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_pill_soft"
             android:contentDescription="Cài đặt thông báo và ứng dụng"
+            android:padding="8dp"
+            android:scaleType="centerInside"
             android:src="@drawable/ic_settings"
             app:tint="@color/vouy_clay" />
     </LinearLayout>
@@ -80,7 +99,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="14dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:background="@drawable/bg_pill_soft"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -110,26 +129,67 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Ô tìm kiếm + Bộ lọc chuyên mục -->
-    <EditText
-        android:id="@+id/etSearchDownloads"
+    <!-- Ô tìm kiếm thu gọn (mặc định ẩn, bấm kính lúp mới xổ xuống) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/searchBarContainer"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="wrap_content"
         android:layout_marginHorizontal="14dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_pill_soft"
-        android:hint="Tìm bài pháp thoại đã tải..."
-        android:imeOptions="actionSearch"
-        android:inputType="text"
-        android:maxLines="1"
-        android:paddingHorizontal="16dp"
-        android:textColor="@color/vouy_ink"
-        android:textColorHint="@color/vouy_ink_muted"
-        android:textSize="13sp" />
+        android:layout_marginTop="9dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/vouy_surface"
+        app:cardCornerRadius="12dp"
+        app:cardElevation="0dp"
+        app:strokeColor="@color/vouy_divider"
+        app:strokeWidth="1dp">
 
-    <!-- Thanh Playlist riêng cho Pháp Thoại đã tải -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="6dp">
+
+            <ImageView
+                android:id="@+id/ivSearchInputIcon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="Tìm kiếm"
+                android:src="@drawable/ic_search"
+                app:tint="@color/vouy_ink_muted" />
+
+            <EditText
+                android:id="@+id/etSearchDownloads"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="8dp"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:hint="Tìm bài pháp thoại đã tải..."
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="@color/vouy_ink"
+                android:textColorHint="@color/vouy_ink_muted"
+                android:textSize="13sp" />
+
+            <ImageButton
+                android:id="@+id/btnCloseSearch"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Đóng tìm kiếm"
+                android:padding="5dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_close"
+                app:tint="@color/vouy_ink_muted" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Hàng điều khiển thống nhất: 1 nút chọn Danh sách/Playlist + 1 nút Tạo playlist đồng bộ UI -->
     <LinearLayout
-        android:id="@+id/playlistSectionRow"
+        android:id="@+id/libraryToolbarRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="14dp"
@@ -137,50 +197,85 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tvPlaylistSectionLabel"
+        <!-- Nút thả menu chọn Tất cả / Chuyên mục / Playlist riêng (thay thế hoàn toàn thanh vuốt ngang) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardSelectPlaylist"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:text="Playlist của bạn"
-            android:textColor="@color/vouy_ink"
-            android:textSize="12.5sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnCreatePlaylist"
-            android:layout_width="wrap_content"
-            android:layout_height="29dp"
-            android:background="@drawable/bg_pill_soft"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:paddingHorizontal="11dp"
-            android:text="+ Tạo playlist"
+            app:cardBackgroundColor="@color/vouy_surface"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/vouy_divider"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="11dp">
+
+                <ImageView
+                    android:id="@+id/ivSelectPlaylistIcon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Chọn danh sách phát"
+                    android:src="@drawable/ic_playlist"
+                    app:tint="@color/vouy_clay" />
+
+                <TextView
+                    android:id="@+id/tvSelectedPlaylistLabel"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Tất cả (0)"
+                    android:textColor="@color/vouy_ink"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/ivSelectPlaylistArrow"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:contentDescription="Mở danh sách lựa chọn"
+                    android:src="@drawable/ic_chevron_down"
+                    app:tint="@color/vouy_clay" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Nút Tạo Playlist đồng bộ tuyệt đối về chiều cao, bo góc, viền và bảng màu Vô Úy -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCreatePlaylist"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minWidth="0dp"
+            android:paddingHorizontal="12dp"
+            android:text="Tạo playlist"
             android:textColor="@color/vouy_clay"
-            android:textSize="11.5sp"
-            android:textStyle="bold" />
+            android:textSize="12sp"
+            android:textStyle="bold"
+            app:backgroundTint="@color/vouy_surface"
+            app:cornerRadius="12dp"
+            app:icon="@drawable/ic_playlist_add"
+            app:iconGravity="textStart"
+            app:iconPadding="5dp"
+            app:iconSize="17dp"
+            app:iconTint="@color/vouy_clay"
+            app:strokeColor="@color/vouy_divider"
+            app:strokeWidth="1dp" />
     </LinearLayout>
 
-    <HorizontalScrollView
-        android:id="@+id/playlistChipsScroll"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:clipToPadding="false"
-        android:paddingHorizontal="14dp"
-        android:scrollbars="none"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/playlistChipsContainer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
-    </HorizontalScrollView>
-
-    <!-- Thanh quản lý nhanh khi đang mở 1 Playlist riêng -->
+    <!-- Thanh quản lý nhanh khi đang mở Playlist riêng hoặc Chuyên mục (luôn có nút 1 chạm về Tất cả) -->
     <LinearLayout
         android:id="@+id/activePlaylistBar"
         android:layout_width="match_parent"
@@ -190,21 +285,28 @@
         android:background="@drawable/bg_pill_soft"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="7dp"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
         android:visibility="gone">
 
         <TextView
-            android:id="@+id/tvActivePlaylistInfo"
-            android:layout_width="0dp"
+            android:id="@+id/btnBackToAllTracks"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Playlist • 0 bài"
-            android:textColor="@color/vouy_ink"
-            android:textSize="12sp"
+            android:background="@drawable/bg_pill_soft"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:text="← Tất cả"
+            android:textColor="@color/vouy_on_clay"
+            android:textSize="11sp"
             android:textStyle="bold" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/btnEditPlaylistTracks"
@@ -213,7 +315,7 @@
             android:clickable="true"
             android:focusable="true"
             android:paddingHorizontal="7dp"
-            android:paddingVertical="3dp"
+            android:paddingVertical="4dp"
             android:text="Chọn bài"
             android:textColor="@color/vouy_clay"
             android:textSize="11.5sp"
@@ -226,7 +328,7 @@
             android:clickable="true"
             android:focusable="true"
             android:paddingHorizontal="7dp"
-            android:paddingVertical="3dp"
+            android:paddingVertical="4dp"
             android:text="Đổi tên"
             android:textColor="@color/vouy_ink_muted"
             android:textSize="11.5sp"
@@ -240,72 +342,18 @@
             android:focusable="true"
             android:paddingStart="7dp"
             android:paddingEnd="2dp"
-            android:paddingVertical="3dp"
+            android:paddingVertical="4dp"
             android:text="Xóa"
             android:textColor="@color/vouy_danger"
             android:textSize="11.5sp"
             android:textStyle="bold" />
     </LinearLayout>
 
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:clipToPadding="false"
-        android:paddingHorizontal="14dp"
-        android:scrollbars="none">
-
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/chipGroupFilter"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:selectionRequired="true"
-            app:singleLine="true"
-            app:singleSelection="true">
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipAll"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="Tất cả" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipDoiSong"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Phật Pháp Đời Sống" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipPhapThoai"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Trích Đoạn Pháp Thoại" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipNhac"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Nhạc Phật Giáo" />
-
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipDownloading"
-                style="@style/Widget.Material3.Chip.Filter"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Đang tải" />
-        </com.google.android.material.chip.ChipGroup>
-    </HorizontalScrollView>
-
     <!-- Danh sách file Pháp Thoại đã tải -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="7dp"
         android:layout_weight="1">
 
         <androidx.recyclerview.widget.RecyclerView
