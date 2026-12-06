@@ -42,6 +42,102 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Thanh thông báo cập nhật gọn gàng tự động hiện ở phía trên màn hình khi mở app có bản mới -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/updateBannerCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="2dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/vouy_surface"
+        app:cardCornerRadius="14dp"
+        app:cardElevation="2dp"
+        app:strokeColor="@color/vouy_divider"
+        app:strokeWidth="1dp">
+
+        <LinearLayout
+            android:id="@+id/updateBannerContent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingEnd="6dp"
+            android:paddingVertical="6dp">
+
+            <ImageView
+                android:id="@+id/ivUpdateBannerIcon"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/bg_icon_badge"
+                android:contentDescription="Có bản cập nhật mới"
+                android:padding="5dp"
+                android:src="@drawable/ic_update"
+                app:tint="@color/vouy_clay" />
+
+            <LinearLayout
+                android:id="@+id/updateBannerTextArea"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="8dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvUpdateBannerTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Có bản cập nhật mới"
+                    android:textColor="@color/vouy_ink"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvUpdateBannerSub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Chạm Cập nhật để nâng cấp ngay"
+                    android:textColor="@color/vouy_ink_muted"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnUpdateBannerAction"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_pill_soft"
+                android:backgroundTint="@color/vouy_clay"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingHorizontal="11dp"
+                android:text="Cập nhật"
+                android:textColor="@color/vouy_on_clay"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnUpdateBannerDismiss"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:layout_marginStart="2dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Đóng thông báo cập nhật"
+                android:padding="4dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_close"
+                app:tint="@color/vouy_ink_muted" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
     <!-- Thanh tiến trình tải trang mảnh -->
     <ProgressBar
         android:id="@+id/pageProgressBar"

@@ -23,7 +23,7 @@ class VouyAndroidBridge(
     interface BridgeCallbacks {
         fun onBridgeReady()
         fun onThemeChanged(mode: String)
-        fun onPlayAudioTrack(track: AudioTrack, playlist: List<AudioTrack>)
+        fun onPlayAudioTrack(track: AudioTrack, playlist: List<AudioTrack>, queueMode: String = "")
         fun onToggleAudioPlayback()
         fun onPauseAudioPlayback()
         fun onNextAudioTrack()
@@ -92,7 +92,9 @@ class VouyAndroidBridge(
     fun playAudioTrack(trackJson: String, playlistJson: String) {
         if (!isTrustedOrigin()) return
         runCatching {
-            val track = AudioTrack.fromWebJson(JSONObject(trackJson))
+            val trackObj = JSONObject(trackJson)
+            val track = AudioTrack.fromWebJson(trackObj)
+            val queueMode = trackObj.optString("queueMode").trim()
             val list = mutableListOf<AudioTrack>()
             val arr = JSONArray(playlistJson)
             for (i in 0 until arr.length()) {
@@ -100,7 +102,7 @@ class VouyAndroidBridge(
                 list.add(AudioTrack.fromWebJson(item))
             }
             if (list.isEmpty()) list.add(track)
-            callbacks.onPlayAudioTrack(track, list)
+            callbacks.onPlayAudioTrack(track, list, queueMode)
         }
     }
 

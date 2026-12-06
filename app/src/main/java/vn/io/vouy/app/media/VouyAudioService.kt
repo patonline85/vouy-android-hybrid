@@ -41,6 +41,9 @@ class VouyAudioService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
+        // Phát liên tục xoay vòng toàn danh sách (tách biệt hoàn toàn với Hẹn giờ tắt)
+        exoPlayer.repeatMode = Player.REPEAT_MODE_ALL
+
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (!isPlaying) {
@@ -50,6 +53,22 @@ class VouyAudioService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 persistCurrentPosition(exoPlayer)
+                // Khi đã phát xong bài số 9 của danh sách mới nhất và chuyển sang bài nối tiếp của danh mục CMS:
+                // tự động lược bỏ phần đầu 9 bài cũ để danh sách từ đó xoay vòng thuần trong danh mục đó mãi mãi.
+                if (mediaItem != null &&
+                    mediaItem.mediaMetadata.extras?.getBoolean(EXTRA_IS_CONTINUATION_ENTRY, false) == true
+                ) {
+                    val curIdx = exoPlayer.currentMediaItemIndex
+                    var prefixCount = 0
+                    while (prefixCount < curIdx &&
+                        exoPlayer.getMediaItemAt(prefixCount).mediaMetadata.extras?.getBoolean(EXTRA_IS_LATEST_PREFIX, false) == true
+                    ) {
+                        prefixCount++
+                    }
+                    if (prefixCount > 0) {
+                        exoPlayer.removeMediaItems(0, prefixCount)
+                    }
+                }
             }
         })
 
@@ -101,5 +120,10 @@ class VouyAudioService : MediaSessionService() {
             val savePos = if (dur > 15_000L && pos >= dur - 10_000L) 0L else pos
             VouyApplication.instance.database.savePlaybackPosition(trackId, savePos, dur)
         }
+    }
+
+    companion object {
+        const val EXTRA_IS_LATEST_PREFIX = "is_latest_prefix"
+        const val EXTRA_IS_CONTINUATION_ENTRY = "is_continuation_entry"
     }
 }

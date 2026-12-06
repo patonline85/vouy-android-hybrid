@@ -1294,7 +1294,7 @@
                         </div>
                     </div>
 					
-                    <!-- HÀNG 2: DANH SÁCH 5 BÀI PHÁP THOẠI MỚI NHẤT TỪ RADIO VÔ ÚY -->
+                    <!-- HÀNG 2: DANH SÁCH 9 BÀI PHÁP THOẠI MỚI NHẤT TỪ RADIO VÔ ÚY -->
                     <section id="latest-radio-section" class="col-span-full bg-white rounded-3xl p-5 sm:p-7 shadow-paper w-full border border-clay/15 relative overflow-hidden">
                         <div class="flex items-center justify-between gap-3 mb-4 pb-3 border-b border-clay/10">
                             <div class="flex items-center gap-2.5">
@@ -1320,8 +1320,12 @@
 							</div>
                         </div>
 
-                        <!-- Danh sách 5 bài pháp thoại (mặc định hiện khung loading mờ) -->
+                        <!-- Danh sách 9 bài pháp thoại (mặc định hiện khung loading mờ) -->
                         <div id="latest-radio-list" class="latest-radio-list">
+                            <div class="rounded-2xl bg-paper/90 border border-clay/10 h-14 sm:h-[62px]"></div>
+                            <div class="rounded-2xl bg-paper/90 border border-clay/10 h-14 sm:h-[62px]"></div>
+                            <div class="rounded-2xl bg-paper/90 border border-clay/10 h-14 sm:h-[62px]"></div>
+                            <div class="rounded-2xl bg-paper/90 border border-clay/10 h-14 sm:h-[62px]"></div>
                             <div class="rounded-2xl bg-paper/90 border border-clay/10 h-14 sm:h-[62px]"></div>
                             <div class="rounded-2xl bg-paper/90 border border-clay/10 h-14 sm:h-[62px]"></div>
                             <div class="rounded-2xl bg-paper/90 border border-clay/10 h-14 sm:h-[62px]"></div>
@@ -2840,6 +2844,14 @@
             let activeSource = 'none'; // 'none' | 'native' | 'iframe'
             let nativePlaylist = [];
             let nativeIndex = -1;
+            let nativePlaylistMode = 'category'; // 'latest' | 'category'
+            let isContinuingCategory = false;
+            const categoryPlaylistCache = {};
+            const LOTUS_CATEGORY_MAP = {
+                'phat-phap-trong-doi-song': 'Phật Pháp trong Đời Sống',
+                'phap-thoai': 'Trích Đoạn Pháp Thoại',
+                'nhac-phat-giao': 'Nhạc Phật Giáo'
+            };
             let iframeState = {
                 hasTrack: false,
                 isPlaying: false,
@@ -2871,10 +2883,18 @@
                         detail: st
                     }));
                 } catch (_e) {}
-                // Đồng bộ trạng thái sang iframe con đang mở (VD: thanh bên Blog Vô Úy)
+                // Đồng bộ trạng thái sang iframe con đang mở (VD: thanh bên Blog Vô Úy & Radio)
                 try {
                     if (contentFrame && contentFrame.contentWindow && contentFrame.src && contentFrame.src !== 'about:blank') {
                         contentFrame.contentWindow.postMessage({
+                            type: 'VOUY_PARENT_RADIO_STATE',
+                            state: st
+                        }, '*');
+                    }
+                } catch (_e) {}
+                try {
+                    if (activeSource === 'native' && radioFrame && radioFrame.contentWindow && radioFrame.src && radioFrame.src !== 'about:blank') {
+                        radioFrame.contentWindow.postMessage({
                             type: 'VOUY_PARENT_RADIO_STATE',
                             state: st
                         }, '*');
@@ -3009,23 +3029,96 @@
                 return true;
             }
 
-            function playLocalTrack(track, playlist) {
+            async function fetchCategoryPlaylistForContinuity(categoryId) {
+                const cat = String(categoryId || '').trim();
+                if (!cat) return [];
+                const cached = categoryPlaylistCache[cat];
+                if (cached && Date.now() - cached.ts < 180000 && cached.items.length > 0) {
+                    return cached.items;
+                }
+                try {
+                    const url = `https://cms.vouy.io.vn/api/collections/playlist/records?filter=(category='${encodeURIComponent(cat)}')&sort=+created&perPage=200`;
+                    const res = await fetch(url, { cache: 'no-store' });
+                    if (!res.ok) return [];
+                    const data = await res.json();
+                    const rawItems = Array.isArray(data.items) ? data.items : [];
+                    const mapped = rawItems.map((item) => {
+                        const tid = String(item.id || '').trim();
+                        const audioFile = String(item.audio || '').trim();
+                        const catCode = String(item.category || cat).trim();
+                        return {
+                            id: tid,
+                            title: String(item.title || '').trim() || 'Bài pháp thoại',
+                            category: catCode,
+                            categoryName: LOTUS_CATEGORY_MAP[catCode] || 'Pháp Thoại',
+                            audio: audioFile,
+                            duration: (typeof item.duration === 'string' && item.duration.trim() && item.duration.trim() !== '--:--') ? item.duration.trim() : '',
+                            created: item.created || '',
+                            radioUrl: (catCode && tid)
+                                ? `https://radio.vouy.io.vn/?category=${encodeURIComponent(catCode)}&track=${encodeURIComponent(tid)}`
+                                : 'https://radio.vouy.io.vn/',
+                            audioUrl: (tid && audioFile)
+                                ? `https://cms.vouy.io.vn/api/files/playlist/${encodeURIComponent(tid)}/${encodeURIComponent(audioFile)}`
+                                : ''
+                        };
+                    }).filter((t) => t.id && t.audioUrl);
+                    if (mapped.length > 0) {
+                        categoryPlaylistCache[cat] = { ts: Date.now(), items: mapped };
+                    }
+                    return mapped;
+                } catch (_e) {
+                    return [];
+                }
+            }
+
+            async function advanceNativeTrack() {
+                if (activeSource !== 'native' || !nativePlaylist.length) return;
+                if (nativeIndex < nativePlaylist.length - 1) {
+                    playNativeAt(nativeIndex + 1);
+                    return;
+                }
+                if (nativePlaylistMode === 'latest' && !isContinuingCategory) {
+                    const lastTrack = nativePlaylist[nativeIndex];
+                    if (lastTrack && lastTrack.category) {
+                        isContinuingCategory = true;
+                        try {
+                            const catList = await fetchCategoryPlaylistForContinuity(lastTrack.category);
+                            if (activeSource === 'native' && catList.length > 0) {
+                                const pos = catList.findIndex((t) => t.id === lastTrack.id);
+                                const nextIdx = pos !== -1 ? (pos + 1) % catList.length : 0;
+                                nativePlaylist = catList.slice();
+                                nativePlaylistMode = 'category';
+                                playNativeAt(nextIdx);
+                                return;
+                            }
+                        } finally {
+                            isContinuingCategory = false;
+                        }
+                    }
+                }
+                playNativeAt(0);
+            }
+
+            function playLocalTrack(track, playlist, opts) {
                 if (Array.isArray(playlist) && playlist.length > 0) {
                     nativePlaylist = playlist.slice();
                 } else if (track) {
                     nativePlaylist = [track];
                 }
+                const explicitMode = (opts && opts.mode) || (track && track.queueMode) || '';
+                nativePlaylistMode = explicitMode === 'latest' ? 'latest' : 'category';
+                isContinuingCategory = false;
                 const idx = nativePlaylist.findIndex((t) => t.id === track.id);
                 return playNativeAt(idx !== -1 ? idx : 0);
             }
 
-            function toggleLocalTrack(track, playlist) {
+            function toggleLocalTrack(track, playlist, opts) {
                 const st = getPlaybackState();
                 if (st.hasTrack && st.trackId && track && st.trackId === track.id) {
                     togglePlay();
                     return true;
                 }
-                return playLocalTrack(track, playlist);
+                return playLocalTrack(track, playlist, opts);
             }
 
             function togglePlay() {
@@ -3039,7 +3132,7 @@
 
             function nextTrack() {
                 if (activeSource === 'native' && nativePlaylist.length > 0) {
-                    playNativeAt(nativeIndex + 1);
+                    advanceNativeTrack();
                 } else if (activeSource === 'iframe') {
                     sendRadioFrameCmd('next');
                 }
@@ -3047,7 +3140,11 @@
 
             function prevTrack() {
                 if (activeSource === 'native' && nativePlaylist.length > 0) {
-                    playNativeAt(nativeIndex - 1);
+                    if (nativePlaylistMode === 'latest' && nativeIndex <= 0) {
+                        try { bgAudio.currentTime = 0; } catch (_e) {}
+                    } else {
+                        playNativeAt(nativeIndex - 1);
+                    }
                 } else if (activeSource === 'iframe') {
                     sendRadioFrameCmd('prev');
                 }
@@ -3134,8 +3231,8 @@
                 updateProgressRing(curr, dur);
             });
             bgAudio.addEventListener('ended', () => {
-                if (activeSource === 'native' && nativePlaylist.length > 1) {
-                    playNativeAt(nativeIndex + 1);
+                if (activeSource === 'native' && nativePlaylist.length > 0) {
+                    advanceNativeTrack();
                 } else {
                     syncUI();
                 }
@@ -3164,7 +3261,8 @@
                     const handler = (window.VouyLotusPlayer && typeof window.VouyLotusPlayer.toggleLocalTrack === 'function')
                         ? window.VouyLotusPlayer.toggleLocalTrack
                         : toggleLocalTrack;
-                    handler(data.track, Array.isArray(data.playlist) ? data.playlist : [data.track]);
+                    const mode = data.playlistMode || (data.track && data.track.queueMode) || 'latest';
+                    handler(data.track, Array.isArray(data.playlist) ? data.playlist : [data.track], { mode });
                     return;
                 }
 
@@ -3264,17 +3362,17 @@
         })();
     </script>
 
-    <!-- ENGINE DANH SÁCH 5 BÀI PHÁP THOẠI MỚI NHẤT TỪ RADIO VÔ ÚY -->
+    <!-- ENGINE DANH SÁCH 9 BÀI PHÁP THOẠI MỚI NHẤT TỪ RADIO VÔ ÚY -->
     <script>
         (function initLatestRadioTracks() {
             const listEl = document.getElementById('latest-radio-list');
             const refreshBtn = document.getElementById('btn-refresh-radio');
             if (!listEl) return;
 
-            const RADIO_API = 'https://cms.vouy.io.vn/api/collections/playlist/records?perPage=5&sort=-created';
+            const RADIO_API = 'https://cms.vouy.io.vn/api/collections/playlist/records?perPage=9&sort=-created';
             const CMS_FILES_BASE = 'https://cms.vouy.io.vn/api/files/playlist';
             const RADIO_BASE_URL = 'https://radio.vouy.io.vn/';
-            const CACHE_KEY = 'vouy_latest_radio_cache_v2';
+            const CACHE_KEY = 'vouy_latest_radio_cache_v3';
             const CATEGORY_MAP = {
                 'phat-phap-trong-doi-song': 'Phật Pháp trong Đời Sống',
                 'phap-thoai': 'Trích Đoạn Pháp Thoại',
@@ -3324,7 +3422,7 @@
             function renderTracks(tracks) {
                 listEl.innerHTML = '';
 
-                const preparedList = tracks.slice(0, 5).map((item) => {
+                const preparedList = tracks.slice(0, 9).map((item) => {
                     const category = typeof item.category === 'string' ? item.category.trim() : '';
                     const trackId = typeof item.id === 'string' ? item.id.trim() : '';
                     const audioFile = typeof item.audio === 'string' ? item.audio.trim() : '';
@@ -3372,7 +3470,7 @@
                             gtag('event', 'click_latest_radio_track');
                         }
                         if (track.audioUrl && window.VouyLotusPlayer) {
-                            window.VouyLotusPlayer.toggleLocalTrack(track, preparedList);
+                            window.VouyLotusPlayer.toggleLocalTrack(track, preparedList, { mode: 'latest' });
                         } else if (typeof openEcosystemApp === 'function') {
                             openEcosystemApp(null, track.radioUrl, track.title, 'fa-headphones', '');
                         }
@@ -3459,7 +3557,7 @@
                         return;
                     }
 
-                    const normalized = rawItems.slice(0, 5).map((item) => ({
+                    const normalized = rawItems.slice(0, 9).map((item) => ({
                         id: item.id || '',
                         title: item.title || '',
                         category: item.category || '',
@@ -3504,7 +3602,7 @@
                 }
             } catch (e) {}
 
-            // 2. Luôn gọi mạng lấy 5 bài pháp thoại mới nhất ngay lập tức
+            // 2. Luôn gọi mạng lấy 9 bài pháp thoại mới nhất ngay lập tức
             loadLatestRadio(true);
 
             // 3. Bấm nút Làm mới

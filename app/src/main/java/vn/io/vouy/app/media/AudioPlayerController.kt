@@ -26,21 +26,31 @@ import kotlinx.coroutines.withContext
 import vn.io.vouy.app.VouyApplication
 import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.PlaybackUiState
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 class AudioPlayerController(
     private val context: Context,
     private val onPlaybackError: (trackId: String, title: String, wasLocalFile: Boolean, fallbackAttempted: Boolean) -> Unit = { _, _, _, _ -> }
 ) {
 
+    enum class QueueMode {
+        LATEST_9,
+        CATEGORY,
+        OFFLINE_ONLY
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var tickerJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var continuationJob: Job? = null
     private var sleepEndTimeMs: Long = 0L
     private var pendingAction: (() -> Unit)? = null
-    private var currentTracksMap: Map<String, AudioTrack> = emptyMap()
+    private val currentTracksMap = ConcurrentHashMap<String, AudioTrack>()
     private val retriedRemoteIds = mutableSetOf<String>()
+    private val playSessionGen = AtomicLong(0L)
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
@@ -64,6 +74,7 @@ class AudioPlayerController(
     fun release() {
         tickerJob?.cancel()
         sleepTimerJob?.cancel()
+        continuationJob?.cancel()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
@@ -76,39 +87,65 @@ class AudioPlayerController(
         return currentTracksMap[id] ?: VouyApplication.instance.database.getTrack(id)
     }
 
-    fun playPlaylist(tracks: List<AudioTrack>, startIndex: Int = 0, forceRemoteForId: String? = null) {
+    private fun buildMediaItem(
+        track: AudioTrack,
+        forceRemoteForId: String? = null,
+        isLatestPrefix: Boolean = false,
+        isContinuationEntry: Boolean = false
+    ): MediaItem {
+        val repo = VouyApplication.instance.downloadRepository
+        val localUri = if (forceRemoteForId == track.id) null else repo.resolvePlayableLocalUri(track.id)
+        val uri = localUri ?: Uri.parse(track.remoteUrl)
+        val extras = Bundle().apply {
+            putBoolean("is_offline", localUri != null)
+            putString("category_name", track.categoryName)
+            putString("category", track.category)
+            putString("remote_url", track.remoteUrl)
+            putBoolean(VouyAudioService.EXTRA_IS_LATEST_PREFIX, isLatestPrefix)
+            putBoolean(VouyAudioService.EXTRA_IS_CONTINUATION_ENTRY, isContinuationEntry)
+        }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setArtist(track.categoryName.ifBlank { "Radio Vô Úy" })
+            .setAlbumTitle("Radio Vô Úy Blog")
+            .setArtworkUri(Uri.parse("https://vouy.io.vn/logo.png"))
+            .setExtras(extras)
+            .build()
+
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(uri)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    fun playPlaylist(
+        tracks: List<AudioTrack>,
+        startIndex: Int = 0,
+        forceRemoteForId: String? = null,
+        queueMode: QueueMode = QueueMode.CATEGORY
+    ) {
         if (tracks.isEmpty()) return
-        currentTracksMap = tracks.associateBy { it.id }
+        val sessionGen = playSessionGen.incrementAndGet()
+        continuationJob?.cancel()
+        currentTracksMap.clear()
+        tracks.forEach { currentTracksMap[it.id] = it }
         if (forceRemoteForId == null) retriedRemoteIds.clear()
 
         val action: () -> Unit = playBlock@{
             val mc = controller ?: return@playBlock
             scope.launch {
                 val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
+                val isLatestMode = queueMode == QueueMode.LATEST_9
                 val (items, startPosMs) = withContext(Dispatchers.IO) {
-                    val repo = VouyApplication.instance.downloadRepository
                     val db = VouyApplication.instance.database
                     val builtItems = tracks.map { track ->
-                        val localUri = if (forceRemoteForId == track.id) null else repo.resolvePlayableLocalUri(track.id)
-                        val uri = localUri ?: Uri.parse(track.remoteUrl)
-                        val extras = Bundle().apply {
-                            putBoolean("is_offline", localUri != null)
-                            putString("category_name", track.categoryName)
-                            putString("remote_url", track.remoteUrl)
-                        }
-                        val metadata = MediaMetadata.Builder()
-                            .setTitle(track.title)
-                            .setArtist(track.categoryName.ifBlank { "Radio Vô Úy" })
-                            .setAlbumTitle("Radio Vô Úy Blog")
-                            .setArtworkUri(Uri.parse("https://vouy.io.vn/logo.png"))
-                            .setExtras(extras)
-                            .build()
-
-                        MediaItem.Builder()
-                            .setMediaId(track.id)
-                            .setUri(uri)
-                            .setMediaMetadata(metadata)
-                            .build()
+                        buildMediaItem(
+                            track = track,
+                            forceRemoteForId = forceRemoteForId,
+                            isLatestPrefix = isLatestMode,
+                            isContinuationEntry = false
+                        )
                     }
                     val (savedPos, savedDur) = db.getPlaybackPositionInfo(tracks[safeIndex].id)
                     // Bug 2 fix: Chỉ phát tiếp nếu vị trí còn cách cuối bài > 15 giây; nếu đã nghe hết -> phát từ 0
@@ -121,8 +158,128 @@ class AudioPlayerController(
                     Pair(builtItems, safeResume)
                 }
 
+                if (playSessionGen.get() != sessionGen) return@launch
                 mc.volume = 1.0f
+                mc.repeatMode = Player.REPEAT_MODE_ALL
                 mc.setMediaItems(items, safeIndex, startPosMs)
+                mc.prepare()
+                mc.play()
+                publishState()
+                startTickerIfNeeded()
+
+                // Nếu đang phát danh sách 9 bài mới nhất -> nạp sẵn chuỗi nối tiếp theo danh mục của bài số 9
+                if (isLatestMode) {
+                    val lastTrack = tracks.lastOrNull()
+                    if (lastTrack != null && lastTrack.category.isNotBlank()) {
+                        continuationJob = scope.launch {
+                            val tailTracks = withContext(Dispatchers.IO) {
+                                val catList = PlaylistContinuityHelper.fetchCategoryTracks(lastTrack.category)
+                                PlaylistContinuityHelper.buildCategoryContinuationTail(lastTrack.id, catList)
+                            }
+                            if (tailTracks.isEmpty() || playSessionGen.get() != sessionGen) return@launch
+                            val tailItems = withContext(Dispatchers.IO) {
+                                tailTracks.mapIndexed { idx, track ->
+                                    currentTracksMap[track.id] = track
+                                    buildMediaItem(
+                                        track = track,
+                                        forceRemoteForId = null,
+                                        isLatestPrefix = false,
+                                        isContinuationEntry = (idx == 0)
+                                    )
+                                }
+                            }
+                            if (playSessionGen.get() != sessionGen) return@launch
+                            controller?.addMediaItems(tailItems)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (controller != null) {
+            action()
+        } else {
+            pendingAction = action
+            connect()
+        }
+    }
+
+    /**
+     * Mở 1 bài từ danh sách Pháp Thoại Đã Tải Về nhưng đồng bộ hàng đợi phát tiếp theo đúng chuẩn toàn hệ sinh thái:
+     *  - Online & nằm trong 9 bài mới nhất -> phát tiếp theo danh sách 9 bài mới nhất -> nối tiếp danh mục bài số 9 -> lặp vòng.
+     *  - Online & thuộc danh mục CMS -> phát tiếp theo danh mục CMS đó -> lặp vòng (luôn ưu tiên tệp đã tải trên máy).
+     *  - Offline -> phát liên tục & lặp vòng danh sách đã tải về.
+     */
+    fun playFromDownloadedTrackUnified(
+        clickedTrack: AudioTrack,
+        downloadedTracks: List<AudioTrack>,
+        isOnline: Boolean
+    ) {
+        if (!isOnline) {
+            val idx = downloadedTracks.indexOfFirst { it.id == clickedTrack.id }.coerceAtLeast(0)
+            playPlaylist(downloadedTracks, idx, queueMode = QueueMode.OFFLINE_ONLY)
+            return
+        }
+
+        val sessionGen = playSessionGen.incrementAndGet()
+        continuationJob?.cancel()
+        retriedRemoteIds.clear()
+
+        val action: () -> Unit = playBlock@{
+            val mc = controller ?: return@playBlock
+            scope.launch {
+                val (plan, initialItems, tailItems, startPosMs) = withContext(Dispatchers.IO) {
+                    val latest9 = PlaylistContinuityHelper.fetchLatestNineTracks()
+                    val inLatest = latest9.any { it.id == clickedTrack.id }
+                    val catOfLast = if (inLatest && latest9.isNotEmpty()) {
+                        PlaylistContinuityHelper.fetchCategoryTracks(latest9.last().category)
+                    } else emptyList()
+                    val catOfClicked = if (!inLatest && clickedTrack.category.isNotBlank()) {
+                        PlaylistContinuityHelper.fetchCategoryTracks(clickedTrack.category)
+                    } else emptyList()
+
+                    val resolvedPlan = PlaylistContinuityHelper.buildUnifiedOfflineLaunchPlan(
+                        clickedTrack = clickedTrack,
+                        downloadedTracks = downloadedTracks,
+                        latest9 = latest9,
+                        categoryOfLatest9Last = catOfLast,
+                        categoryOfClicked = catOfClicked
+                    )
+
+                    val initMedia = resolvedPlan.initialTracks.map { t ->
+                        buildMediaItem(
+                            track = t,
+                            isLatestPrefix = resolvedPlan.isLatestPrefixMode,
+                            isContinuationEntry = false
+                        )
+                    }
+                    val tailMedia = resolvedPlan.continuationTail.mapIndexed { idx, t ->
+                        buildMediaItem(
+                            track = t,
+                            isLatestPrefix = false,
+                            isContinuationEntry = (idx == 0)
+                        )
+                    }
+
+                    val db = VouyApplication.instance.database
+                    val (savedPos, savedDur) = db.getPlaybackPositionInfo(clickedTrack.id)
+                    val safeResume = if (savedPos > 4_000L && (savedDur <= 0L || savedPos < savedDur - 15_000L)) {
+                        savedPos
+                    } else {
+                        if (savedPos > 0L) db.savePlaybackPosition(clickedTrack.id, 0L, savedDur)
+                        0L
+                    }
+                    Quadruple(resolvedPlan, initMedia, tailMedia, safeResume)
+                }
+
+                if (playSessionGen.get() != sessionGen) return@launch
+                currentTracksMap.clear()
+                plan.initialTracks.forEach { currentTracksMap[it.id] = it }
+                plan.continuationTail.forEach { currentTracksMap[it.id] = it }
+
+                mc.volume = 1.0f
+                mc.repeatMode = Player.REPEAT_MODE_ALL
+                mc.setMediaItems(initialItems + tailItems, plan.startIndex, startPosMs)
                 mc.prepare()
                 mc.play()
                 publishState()
@@ -137,6 +294,8 @@ class AudioPlayerController(
             connect()
         }
     }
+
+    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     // Bug 2 fix: xử lý đúng STATE_ENDED (seekTo(0) rồi play) và STATE_IDLE (prepare() rồi play)
     fun togglePlayPause() {
@@ -171,14 +330,27 @@ class AudioPlayerController(
     }
 
     fun seekNext() {
-        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
+        controller?.let {
+            if (it.hasNextMediaItem()) {
+                it.seekToNextMediaItem()
+            } else if (it.mediaItemCount > 0) {
+                it.seekTo(0, 0L)
+                it.play()
+            }
+        }
     }
 
     fun seekPrev() {
         controller?.let {
-            if (it.currentPosition > 4_000L) it.seekTo(0L)
-            else if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem()
-            else it.seekTo(0L)
+            val isFirstPrefix = it.currentMediaItemIndex == 0 &&
+                it.currentMediaItem?.mediaMetadata?.extras?.getBoolean(VouyAudioService.EXTRA_IS_LATEST_PREFIX, false) == true
+            if (it.currentPosition > 4_000L || isFirstPrefix) {
+                it.seekTo(0L)
+            } else if (it.hasPreviousMediaItem()) {
+                it.seekToPreviousMediaItem()
+            } else {
+                it.seekTo(0L)
+            }
         }
     }
 
@@ -288,11 +460,28 @@ class AudioPlayerController(
                 val track = getCurrentTrackModel() ?: AudioTrack(
                     id = trackId,
                     title = title,
+                    category = meta.extras?.getString("category").orEmpty(),
                     categoryName = meta.artist?.toString().orEmpty(),
                     remoteUrl = remoteUrl
                 )
+                val curIdx = mc.currentMediaItemIndex
+                val isPrefix = meta.extras?.getBoolean(VouyAudioService.EXTRA_IS_LATEST_PREFIX, false) ?: false
+                val isEntry = meta.extras?.getBoolean(VouyAudioService.EXTRA_IS_CONTINUATION_ENTRY, false) ?: false
                 onPlaybackError(trackId, title, true, true)
-                playPlaylist(listOf(track), 0, forceRemoteForId = trackId)
+                if (curIdx >= 0 && curIdx < mc.mediaItemCount) {
+                    val remoteItem = buildMediaItem(
+                        track = track,
+                        forceRemoteForId = trackId,
+                        isLatestPrefix = isPrefix,
+                        isContinuationEntry = isEntry
+                    )
+                    mc.replaceMediaItem(curIdx, remoteItem)
+                    mc.prepare()
+                    mc.play()
+                    publishState()
+                } else {
+                    playPlaylist(listOf(track), 0, forceRemoteForId = trackId)
+                }
             } else {
                 onPlaybackError(trackId, title, wasOffline, false)
                 publishState()

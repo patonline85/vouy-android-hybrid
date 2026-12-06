@@ -207,11 +207,12 @@ object AppUpdateManager {
 
     suspend fun checkForUpdate(
         context: Context,
-        forceManual: Boolean
+        forceManual: Boolean,
+        ignoreThrottle: Boolean = false
     ): AppUpdateInfo? {
         val prefs = context.getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (!forceManual) {
+        if (!forceManual && !ignoreThrottle) {
             val lastCheck = prefs.getLong(PREF_LAST_AUTO_CHECK_MS, 0L)
             if (now - lastCheck < AUTO_CHECK_INTERVAL_MS) return null
         }

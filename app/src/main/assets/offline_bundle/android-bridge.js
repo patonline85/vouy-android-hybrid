@@ -615,7 +615,7 @@
             };
         }
         try {
-            const cached = JSON.parse(localStorage.getItem('vouy_latest_radio_cache_v2') || '[]') || [];
+            const cached = JSON.parse(localStorage.getItem('vouy_latest_radio_cache_v3') || localStorage.getItem('vouy_latest_radio_cache_v2') || '[]') || [];
             const item = cached.find((x) => x && x.id === tid);
             if (item && item.audio) {
                 return {
@@ -713,10 +713,14 @@
         const origToggleLocal = player.toggleLocalTrack;
         const origPlayLocal = player.playLocalTrack;
 
-        player.playLocalTrack = function (track, playlist) {
+        player.playLocalTrack = function (track, playlist, opts) {
             if (track && (track.audioUrl || track.url)) {
                 try {
-                    const normalized = Object.assign({}, track, { audioUrl: track.audioUrl || track.url });
+                    const queueMode = (opts && opts.mode) || (track && track.queueMode) || '';
+                    const normalized = Object.assign({}, track, {
+                        audioUrl: track.audioUrl || track.url,
+                        queueMode: queueMode
+                    });
                     const normList = (Array.isArray(playlist) && playlist.length ? playlist : [normalized]).map((t) =>
                         Object.assign({}, t, { audioUrl: t.audioUrl || t.url || '' })
                     );
@@ -728,10 +732,10 @@
                     return true;
                 } catch (_e) {}
             }
-            return origPlayLocal ? origPlayLocal(track, playlist) : false;
+            return origPlayLocal ? origPlayLocal(track, playlist, opts) : false;
         };
 
-        player.toggleLocalTrack = function (track, playlist) {
+        player.toggleLocalTrack = function (track, playlist, opts) {
             if (track && track.id && nativeAudioState.hasTrack && nativeAudioState.trackId === track.id) {
                 try {
                     native.toggleAudioPlayback?.();
@@ -739,9 +743,9 @@
                 } catch (_e) {}
             }
             if (track && (track.audioUrl || track.url)) {
-                return player.playLocalTrack(track, playlist);
+                return player.playLocalTrack(track, playlist, opts);
             }
-            return origToggleLocal ? origToggleLocal(track, playlist) : false;
+            return origToggleLocal ? origToggleLocal(track, playlist, opts) : false;
         };
 
         const origGetState = player.getPlaybackState;

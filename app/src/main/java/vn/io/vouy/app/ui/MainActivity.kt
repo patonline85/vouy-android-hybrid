@@ -94,6 +94,7 @@ import vn.io.vouy.app.download.DownloadFileNameResolver
 import vn.io.vouy.app.download.DownloadRepository
 import vn.io.vouy.app.location.NativeLocationHelper
 import vn.io.vouy.app.media.AudioPlayerController
+import vn.io.vouy.app.media.PlaylistContinuityHelper
 import vn.io.vouy.app.notifications.LunarReminderScheduler
 import vn.io.vouy.app.notifications.VouyFirebaseMessagingService
 import vn.io.vouy.app.security.VouySecurityPolicy
@@ -171,6 +172,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var pendingAuthNonce: String? = null
     private var isGoogleAuthInFlight: Boolean = false
     private var latestAvailableUpdate: AppUpdateInfo? = null
+    private var isUpdateBannerDismissedThisSession: Boolean = false
+    private var lastAutoUpdateCheckMs: Long = 0L
     private var pendingInstallApkFile: File? = null
     private var updateDownloadJob: Job? = null
 
@@ -338,6 +341,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         audioController.connect()
 
         setupEdgeToEdgeInsets()
+        setupTopUpdateBanner()
         setupWebView()
         setupBottomNavigation()
         setupLibraryPanel()
@@ -372,12 +376,19 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }, 1200L)
         }
 
-        // Tự động kiểm tra bản cập nhật mới từ Cloudflare dl.vouy.io.vn (giới hạn 4 giờ/lần khi tự động)
+        // Làm nóng sẵn danh sách 9 bài mới nhất để phát từ Thư viện Đã tải về đồng bộ tức thì
+        if (offlineInterceptor.isNetworkAvailable()) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                PlaylistContinuityHelper.fetchLatestNineTracks()
+            }
+        }
+
+        // Tự động kiểm tra bản cập nhật mới từ Cloudflare dl.vouy.io.vn MỖI KHI MỞ APP -> hiện thanh nhỏ phía trên màn hình
         mainHandler.postDelayed({
             if (!isFinishing && !isDestroyed && offlineInterceptor.isNetworkAvailable()) {
-                checkAppUpdate(forceManual = false)
+                checkAppUpdate(forceManual = false, fromAppLaunch = true)
             }
-        }, 3500L)
+        }, 1400L)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -429,6 +440,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         ) {
             pendingInstallApkFile = null
             launchApkInstaller(apkToInstall)
+        }
+
+        // Khi quay lại app sau > 5 phút (và chưa tự đóng banner trong phiên) -> kiểm tra âm thầm bản cập nhật mới
+        if (!BuildConfig.IS_PLAY_STORE && BuildConfig.ENABLE_SELF_UPDATE &&
+            !isUpdateBannerDismissedThisSession &&
+            offlineInterceptor.isNetworkAvailable() &&
+            System.currentTimeMillis() - lastAutoUpdateCheckMs > 5L * 60L * 1000L
+        ) {
+            checkAppUpdate(forceManual = false, fromAppLaunch = true)
         }
     }
 
@@ -1390,11 +1410,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     return@DownloadedTrackAdapter
                 }
                 val completed = getFilteredTracks().filter { it.status == DownloadStatus.COMPLETED }
-                val idx = completed.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
                 if (audioController.state.value.trackId == track.id && audioController.state.value.hasTrack) {
                     audioController.togglePlayPause()
                 } else {
-                    audioController.playPlaylist(completed, idx)
+                    audioController.playFromDownloadedTrackUnified(
+                        clickedTrack = track,
+                        downloadedTracks = completed,
+                        isOnline = offlineInterceptor.isNetworkAvailable()
+                    )
                 }
             },
             onMoreClick = { anchor, track -> showTrackOptionsMenu(anchor, track) }
@@ -1429,7 +1452,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             if (completed.isEmpty()) {
                 Toast.makeText(this, "Chưa có bài Pháp Thoại nào đã tải xong", Toast.LENGTH_SHORT).show()
             } else {
-                audioController.playPlaylist(completed, 0)
+                audioController.playPlaylist(completed, 0, queueMode = AudioPlayerController.QueueMode.OFFLINE_ONLY)
             }
         }
 
@@ -1814,8 +1837,62 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runCatching { sheet.show() }
     }
 
+    private fun setupTopUpdateBanner() {
+        binding.btnUpdateBannerAction.setOnClickListener {
+            val info = latestAvailableUpdate ?: return@setOnClickListener
+            AppUpdateManager.clearSkippedVersion(this)
+            hideTopUpdateBanner()
+            startUpdateDownloadAndInstall(info)
+        }
+        binding.updateBannerTextArea.setOnClickListener {
+            val info = latestAvailableUpdate ?: return@setOnClickListener
+            showUpdateAvailableDialog(info)
+        }
+        binding.btnUpdateBannerDismiss.setOnClickListener {
+            isUpdateBannerDismissedThisSession = true
+            hideTopUpdateBanner()
+        }
+    }
+
+    private fun showTopUpdateBanner(info: AppUpdateInfo) {
+        if (isFinishing || isDestroyed || BuildConfig.IS_PLAY_STORE || !BuildConfig.ENABLE_SELF_UPDATE) return
+        binding.tvUpdateBannerTitle.text = "Có bản cập nhật mới v${info.versionName}"
+        binding.tvUpdateBannerSub.text = if (info.sizeLabel.isNotBlank()) {
+            "Phiên bản mới (${info.sizeLabel}) • Chạm để nâng cấp"
+        } else {
+            "Đã có phiên bản mới trên dl.vouy.io.vn"
+        }
+        val card = binding.updateBannerCard
+        if (card.visibility != View.VISIBLE) {
+            card.alpha = 0f
+            card.translationY = -12f * resources.displayMetrics.density
+            card.visibility = View.VISIBLE
+            card.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(220L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+    }
+
+    private fun hideTopUpdateBanner() {
+        val card = binding.updateBannerCard
+        if (card.visibility != View.VISIBLE) return
+        card.animate()
+            .alpha(0f)
+            .translationY(-10f * resources.displayMetrics.density)
+            .setDuration(160L)
+            .withEndAction {
+                card.visibility = View.GONE
+                card.alpha = 1f
+                card.translationY = 0f
+            }
+            .start()
+    }
+
     // Kiểm tra cập nhật: bản Google Play dùng Play In-App Updates API, bản Direct dùng Cloudflare dl.vouy.io.vn
-    private fun checkAppUpdate(forceManual: Boolean) {
+    private fun checkAppUpdate(forceManual: Boolean, fromAppLaunch: Boolean = false) {
         if (!offlineInterceptor.isNetworkAvailable()) {
             if (forceManual) {
                 Toast.makeText(this, "Không có kết nối mạng để kiểm tra cập nhật", Toast.LENGTH_SHORT).show()
@@ -1826,13 +1903,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             StoreUpdateBridge.checkPlayStoreUpdate(this, forceManual)
             return
         }
+        lastAutoUpdateCheckMs = System.currentTimeMillis()
         if (forceManual) {
             Toast.makeText(this, "Đang quét bản mới nhất từ dl.vouy.io.vn...", Toast.LENGTH_SHORT).show()
         }
 
         lifecycleScope.launch {
             val latest = runCatching {
-                AppUpdateManager.checkForUpdate(this@MainActivity, forceManual = forceManual)
+                AppUpdateManager.checkForUpdate(
+                    this@MainActivity,
+                    forceManual = forceManual,
+                    ignoreThrottle = fromAppLaunch
+                )
             }.getOrNull()
 
             if (isFinishing || isDestroyed) return@launch
@@ -1840,12 +1922,20 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             if (latest != null) {
                 latestAvailableUpdate = latest
                 AppUpdateManager.notifyUpdateAvailableIfNew(this@MainActivity, latest)
-                showUpdateAvailableDialog(latest)
+                if (forceManual) {
+                    isUpdateBannerDismissedThisSession = false
+                    showTopUpdateBanner(latest)
+                    showUpdateAvailableDialog(latest)
+                } else if (!isUpdateBannerDismissedThisSession) {
+                    // Tự động hiện thanh thông báo nhỏ gọn phía trên màn hình kèm nút Cập nhật
+                    showTopUpdateBanner(latest)
+                }
             } else if (forceManual) {
                 val remoteRaw = runCatching { AppUpdateManager.fetchLatestRelease() }.getOrNull()
                 if (remoteRaw == null) {
                     Toast.makeText(this@MainActivity, "Không thể kết nối dl.vouy.io.vn lúc này", Toast.LENGTH_LONG).show()
                 } else {
+                    hideTopUpdateBanner()
                     Toast.makeText(
                         this@MainActivity,
                         "Bạn đang dùng phiên bản mới nhất (v${AppUpdateManager.currentVersionName()})",
@@ -1873,6 +1963,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             .setNegativeButton("Để sau", null)
             .setNeutralButton("Bỏ qua bản này") { _, _ ->
                 AppUpdateManager.markVersionSkipped(this, info.versionName)
+                isUpdateBannerDismissedThisSession = true
+                hideTopUpdateBanner()
                 Toast.makeText(this, "Đã ẩn nhắc nhở bản v${info.versionName}", Toast.LENGTH_SHORT).show()
             }
             .show()
@@ -2724,6 +2816,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         binding.miniPlayerCard.setCardBackgroundColor(surfaceColor)
         binding.miniPlayerCard.strokeColor = dividerColor
+
+        // Thanh thông báo cập nhật gọn phía trên màn hình đồng bộ Sáng / Tối Vô Úy
+        binding.updateBannerCard.setCardBackgroundColor(surfaceColor)
+        binding.updateBannerCard.strokeColor = dividerColor
+        binding.ivUpdateBannerIcon.imageTintList = ColorStateList.valueOf(clayColor)
+        binding.ivUpdateBannerIcon.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        binding.tvUpdateBannerTitle.setTextColor(inkColor)
+        binding.tvUpdateBannerSub.setTextColor(mutedColor)
+        binding.btnUpdateBannerAction.backgroundTintList = ColorStateList.valueOf(clayColor)
+        binding.btnUpdateBannerAction.setTextColor(onClayColor)
+        binding.btnUpdateBannerDismiss.imageTintList = ColorStateList.valueOf(mutedColor)
         binding.miniPlayerTitle.setTextColor(inkColor)
         binding.miniPlayerSub.setTextColor(mutedColor)
         binding.miniPlayerProgress.progressTintList = ColorStateList.valueOf(clayColor)
@@ -2894,10 +2997,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
     }
 
-    override fun onPlayAudioTrack(track: AudioTrack, playlist: List<AudioTrack>) {
+    override fun onPlayAudioTrack(track: AudioTrack, playlist: List<AudioTrack>, queueMode: String) {
         runOnUiThread {
             val startIdx = playlist.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-            audioController.playPlaylist(playlist, startIdx)
+            val resolvedMode = if (PlaylistContinuityHelper.inferIsLatestMode(queueMode, playlist)) {
+                AudioPlayerController.QueueMode.LATEST_9
+            } else {
+                AudioPlayerController.QueueMode.CATEGORY
+            }
+            audioController.playPlaylist(playlist, startIdx, queueMode = resolvedMode)
         }
     }
 
