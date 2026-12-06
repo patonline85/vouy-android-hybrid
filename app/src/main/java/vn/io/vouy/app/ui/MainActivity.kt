@@ -925,9 +925,24 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         // B15: Bấm lại tab đang chọn -> cuộn lên đầu hoặc tải lại trang gốc của tab
         binding.bottomNav.setOnItemReselectedListener { item ->
             when (item.itemId) {
-                R.id.nav_home -> callWebNavigation("home", "", "Trang Chủ")
-                R.id.nav_radio -> callWebNavigation("eco_reload", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
-                R.id.nav_blog -> callWebNavigation("eco_reload", "https://blog.vouy.io.vn/", "Vô Úy Blog")
+                R.id.nav_home -> {
+                    setLibraryVisible(false)
+                    callWebNavigation("home", "", "Trang Chủ")
+                }
+                R.id.nav_radio -> {
+                    if (!offlineInterceptor.isNetworkAvailable()) {
+                        Toast.makeText(this, "Đang ngoại tuyến — Mở kho Pháp Thoại đã tải về", Toast.LENGTH_SHORT).show()
+                        setLibraryVisible(true)
+                        binding.bottomNav.post { binding.bottomNav.selectedItemId = R.id.nav_library }
+                    } else {
+                        setLibraryVisible(false)
+                        callWebNavigation("eco_reload", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
+                    }
+                }
+                R.id.nav_blog -> {
+                    setLibraryVisible(false)
+                    callWebNavigation("eco_reload", "https://blog.vouy.io.vn/", "Vô Úy Blog")
+                }
                 R.id.nav_practice -> showPracticeBottomSheet()
                 R.id.nav_library -> binding.libraryPanel.rvDownloadedTracks.smoothScrollToPosition(0)
             }
@@ -2980,18 +2995,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     "(function(){ return window.__VOUY_HANDLE_ANDROID_BACK__ ? window.__VOUY_HANDLE_ANDROID_BACK__() : false; })()"
                 ) { result ->
                     if (result == "true") {
-                        if (!isSidebarOpenWeb) {
+                        if (!isSidebarOpenWeb && currentWebRouteMode == "home") {
                             binding.bottomNav.menu.findItem(R.id.nav_home)?.isChecked = true
                         }
-                    } else if (binding.mainWebView.canGoBack()) {
-                        binding.mainWebView.goBack()
                     } else {
-                        val now = System.currentTimeMillis()
-                        if (now - lastBackPressedMs < 2000L) {
-                            finish()
+                        val currentMainUrl = binding.mainWebView.url.orEmpty()
+                        val isOnVouyHomeShell = currentMainUrl.startsWith("https://vouy.io.vn/") &&
+                            (currentMainUrl == "https://vouy.io.vn/" ||
+                                currentMainUrl.startsWith("https://vouy.io.vn/?") ||
+                                currentMainUrl.startsWith("https://vouy.io.vn/#"))
+                        if (!isOnVouyHomeShell && binding.mainWebView.canGoBack()) {
+                            binding.mainWebView.goBack()
                         } else {
-                            lastBackPressedMs = now
-                            Toast.makeText(this@MainActivity, getString(R.string.press_back_again), Toast.LENGTH_SHORT).show()
+                            val now = System.currentTimeMillis()
+                            if (now - lastBackPressedMs < 2000L) {
+                                finish()
+                            } else {
+                                lastBackPressedMs = now
+                                Toast.makeText(this@MainActivity, getString(R.string.press_back_again), Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
@@ -3171,9 +3193,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             "(function(){ return window.__VOUY_NAVIGATE_FROM_NATIVE__ ? window.__VOUY_NAVIGATE_FROM_NATIVE__($qAction, $qUrl, $qTitle) : false; })()"
         ) { result ->
             // Dự phòng tối thượng nếu trang chủ chưa khởi tạo xong hàm openEcosystemApp
-            if (result != "true" && action == "eco" && VouySecurityPolicy.isTrustedVouyHttpsUrl(url)) {
+            if (result != "true" && (action == "eco" || action == "eco_reload") && VouySecurityPolicy.isTrustedVouyHttpsUrl(url)) {
+                val forceFlag = if (action == "eco_reload") "true" else "false"
                 binding.mainWebView.evaluateJavascript(
-                    "typeof openEcosystemApp === 'function' && openEcosystemApp(null, $qUrl, $qTitle, 'fa-spa', '');",
+                    "typeof openEcosystemApp === 'function' && openEcosystemApp(null, $qUrl, $qTitle, 'fa-spa', '', $forceFlag);",
                     null
                 )
             }

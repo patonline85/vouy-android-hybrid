@@ -779,11 +779,21 @@
                 }
             }
             if (action === 'eco_reload' && url) {
-                const frame = url.includes('radio.vouy.io.vn')
+                currentRouteMode = 'eco';
+                notifyWorkspaceMode(url, 'eco');
+                const isRadio = url.includes('radio.vouy.io.vn');
+                const frame = isRadio
                     ? document.getElementById('radio-frame')
                     : document.getElementById('content-frame');
                 if (frame) {
                     frame.dataset.loadedHost = '';
+                    if (!isRadio) frame.dataset.frameMode = '';
+                }
+                if (typeof openEcosystemApp === 'function') {
+                    openEcosystemApp(null, url, title || 'Vô Úy', 'fa-spa', '', true);
+                    return true;
+                }
+                if (frame) {
                     frame.src = url;
                 }
                 return true;
@@ -906,7 +916,7 @@
 
     window.__VOUY_HANDLE_ANDROID_BACK__ = function () {
         try {
-            const modalIds = ['login-modal', 'register-modal', 'weather-search-modal', 'admin-password-modal'];
+            const modalIds = ['login-modal', 'register-modal', 'weather-search-modal', 'password-modal', 'admin-password-modal'];
             for (const id of modalIds) {
                 const el = document.getElementById(id);
                 if (el && !el.classList.contains('hidden')) {
@@ -924,15 +934,6 @@
 
             const homeView = document.getElementById('home-view');
             if (homeView && homeView.classList.contains('hidden')) {
-                const contentFrame = document.getElementById('content-frame');
-                if (contentFrame && !contentFrame.classList.contains('hidden')) {
-                    try {
-                        if (contentFrame.contentWindow && contentFrame.contentWindow.history.length > 1 && contentFrame.contentWindow.location.origin === window.location.origin) {
-                            contentFrame.contentWindow.history.back();
-                            return true;
-                        }
-                    } catch (_e) {}
-                }
                 currentRouteMode = 'home';
                 notifyWorkspaceMode('home', 'home');
                 if (typeof showHomeView === 'function') {
@@ -1039,7 +1040,8 @@
             contentFrame.addEventListener('load', () => {
                 try {
                     const src = contentFrame.src || '';
-                    if (src && src !== 'about:blank' && (currentRouteMode === 'tool' || isSidebarToolUrl(src))) {
+                    const isVisible = !contentFrame.classList.contains('hidden');
+                    if (isVisible && src && src !== 'about:blank' && (currentRouteMode === 'tool' || contentFrame.dataset.frameMode === 'tool' || isSidebarToolUrl(src))) {
                         notifyWorkspaceMode(src, 'tool');
                     }
                     if (contentFrame.contentWindow && contentFrame.contentWindow.location.origin === window.location.origin) {
