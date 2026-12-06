@@ -40,8 +40,29 @@ class VouyDatabaseHelper(context: Context) :
             )
             """.trimIndent()
         )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PLAYLISTS (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                created_at INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PLAYLIST_ITEMS (
+                playlist_id INTEGER NOT NULL,
+                track_id TEXT NOT NULL,
+                position INTEGER NOT NULL DEFAULT 0,
+                added_at INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (playlist_id, track_id)
+            )
+            """.trimIndent()
+        )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_downloads_status ON $TABLE_DOWNLOADS(status)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_downloads_category ON $TABLE_DOWNLOADS(category)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_playlist_items_pid ON $TABLE_PLAYLIST_ITEMS(playlist_id, position)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -112,6 +133,135 @@ class VouyDatabaseHelper(context: Context) :
     @Synchronized
     fun deleteTrack(id: String) {
         writableDatabase.delete(TABLE_DOWNLOADS, "id = ?", arrayOf(id))
+        writableDatabase.delete(TABLE_PLAYLIST_ITEMS, "track_id = ?", arrayOf(id))
+    }
+
+    @Synchronized
+    fun createPlaylist(name: String, initialTrackIds: List<String> = emptyList()): Long {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return -1L
+        val now = System.currentTimeMillis()
+        val cv = ContentValues().apply {
+            put("name", cleanName)
+            put("created_at", now)
+        }
+        val playlistId = writableDatabase.insert(TABLE_PLAYLISTS, null, cv)
+        if (playlistId > 0L && initialTrackIds.isNotEmpty()) {
+            setPlaylistTracks(playlistId, initialTrackIds)
+        }
+        return playlistId
+    }
+
+    @Synchronized
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        val cleanName = newName.trim()
+        if (playlistId <= 0L || cleanName.isEmpty()) return
+        val cv = ContentValues().apply { put("name", cleanName) }
+        writableDatabase.update(TABLE_PLAYLISTS, cv, "id = ?", arrayOf(playlistId.toString()))
+    }
+
+    @Synchronized
+    fun deletePlaylist(playlistId: Long) {
+        if (playlistId <= 0L) return
+        writableDatabase.delete(TABLE_PLAYLIST_ITEMS, "playlist_id = ?", arrayOf(playlistId.toString()))
+        writableDatabase.delete(TABLE_PLAYLISTS, "id = ?", arrayOf(playlistId.toString()))
+    }
+
+    @Synchronized
+    fun setPlaylistTracks(playlistId: Long, trackIds: List<String>) {
+        if (playlistId <= 0L) return
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            db.delete(TABLE_PLAYLIST_ITEMS, "playlist_id = ?", arrayOf(playlistId.toString()))
+            trackIds.distinct().forEachIndexed { idx, tid ->
+                if (tid.isNotBlank()) {
+                    val cv = ContentValues().apply {
+                        put("playlist_id", playlistId)
+                        put("track_id", tid)
+                        put("position", idx)
+                        put("added_at", now)
+                    }
+                    db.insertWithOnConflict(TABLE_PLAYLIST_ITEMS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    @Synchronized
+    fun addTrackToPlaylist(playlistId: Long, trackId: String) {
+        if (playlistId <= 0L || trackId.isBlank()) return
+        val currentIds = getPlaylistTrackIds(playlistId)
+        if (trackId in currentIds) return
+        val cv = ContentValues().apply {
+            put("playlist_id", playlistId)
+            put("track_id", trackId)
+            put("position", currentIds.size)
+            put("added_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict(TABLE_PLAYLIST_ITEMS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    @Synchronized
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        if (playlistId <= 0L || trackId.isBlank()) return
+        writableDatabase.delete(
+            TABLE_PLAYLIST_ITEMS,
+            "playlist_id = ? AND track_id = ?",
+            arrayOf(playlistId.toString(), trackId)
+        )
+    }
+
+    @Synchronized
+    fun getPlaylistTrackIds(playlistId: Long): List<String> {
+        val ids = mutableListOf<String>()
+        readableDatabase.query(
+            TABLE_PLAYLIST_ITEMS,
+            arrayOf("track_id"),
+            "playlist_id = ?",
+            arrayOf(playlistId.toString()),
+            null,
+            null,
+            "position ASC, added_at ASC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getString(0))
+            }
+        }
+        return ids
+    }
+
+    @Synchronized
+    fun getAllPlaylists(): List<CustomPlaylist> {
+        val result = mutableListOf<CustomPlaylist>()
+        readableDatabase.query(
+            TABLE_PLAYLISTS,
+            arrayOf("id", "name", "created_at"),
+            null,
+            null,
+            null,
+            null,
+            "created_at DESC, id DESC"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val pid = cursor.getLong(0)
+                val name = cursor.getString(1)
+                val createdAt = cursor.getLong(2)
+                result.add(
+                    CustomPlaylist(
+                        id = pid,
+                        name = name,
+                        trackIds = getPlaylistTrackIds(pid),
+                        createdAt = createdAt
+                    )
+                )
+            }
+        }
+        return result
     }
 
     @Synchronized
@@ -174,8 +324,10 @@ class VouyDatabaseHelper(context: Context) :
 
     companion object {
         private const val DB_NAME = "vouy_hybrid.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val TABLE_DOWNLOADS = "downloaded_tracks"
         private const val TABLE_POSITIONS = "play_positions"
+        private const val TABLE_PLAYLISTS = "custom_playlists"
+        private const val TABLE_PLAYLIST_ITEMS = "custom_playlist_items"
     }
 }

@@ -18,83 +18,85 @@ class PlaylistContinuityTest {
     )
 
     @Test
-    fun continuationTail_continuesFromTrack9ToTrack10ThenLoopsBackToTrack1OfSameCategory() {
-        val nhacList = (1..10).map { track("N$it", "nhac-phat-giao") }
-        val tail = PlaylistContinuityHelper.buildCategoryContinuationTail("N9", nhacList)
+    fun continuationTail_skipsAlreadyPlayedLatestTracksAndStartsAtFirstTrackOfCategory() {
+        // Kịch bản thực tế CMS: danh mục phap-thoai xếp +created [P1..P31],
+        // trong đó P31 (#3), P30 (#7), P29 (#8), P28 (#9) đều đã nằm trong 9 bài mới nhất.
+        val phapThoaiList = (1..31).map { track("P$it", "phap-thoai") }
+        val latest9Ids = setOf("N23", "N22", "P31", "N21", "N20", "D6", "P30", "P29", "P28")
 
-        assertEquals(10, tail.size)
-        // Ngay sau N9 là bài kế tiếp N10, và ngay sau N10 (bài cuối) tự quay lại N1 (bài đầu danh mục)
+        val tail = PlaylistContinuityHelper.buildCategoryContinuationTail(
+            lastTrackId = "P28",
+            categoryTracks = phapThoaiList,
+            alreadyPlayedIds = latest9Ids
+        )
+
+        assertEquals(31, tail.size)
+        // Phải BỎ QUA P29/P30/P31 (không phát ngược lại danh sách 9 bài mới nhất)
+        // và nhảy thẳng về bài ĐẦU TIÊN (P1) của danh mục phap-thoai!
+        assertEquals("P1", tail[0].id)
+        assertEquals("P2", tail[1].id)
+        assertEquals("P31", tail.last().id)
+    }
+
+    @Test
+    fun continuationTail_playsNextUnplayedTrackThenWrapsToFirstTrackOfCategory() {
+        val nhacList = (1..10).map { track("N$it", "nhac-phat-giao") }
+        val alreadyPlayed = setOf("N9") // N10 chưa phát
+
+        val tail = PlaylistContinuityHelper.buildCategoryContinuationTail(
+            lastTrackId = "N9",
+            categoryTracks = nhacList,
+            alreadyPlayedIds = alreadyPlayed
+        )
+
         assertEquals(listOf("N10", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9"), tail.map { it.id })
     }
 
     @Test
     fun continuationTail_whenTrack9IsAlreadyLastInCategory_startsAtFirstTrack() {
         val nhacList = (1..10).map { track("N$it", "nhac-phat-giao") }
-        val tail = PlaylistContinuityHelper.buildCategoryContinuationTail("N10", nhacList)
+        val tail = PlaylistContinuityHelper.buildCategoryContinuationTail(
+            lastTrackId = "N10",
+            categoryTracks = nhacList,
+            alreadyPlayedIds = setOf("N10")
+        )
 
         assertEquals(listOf("N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9", "N10"), tail.map { it.id })
     }
 
     @Test
-    fun unifiedOfflineLaunchPlan_followsLatest9AndCategoryTailWhenTrackInLatest9() {
-        val latest9 = listOf(
-            track("L1", "phap-thoai"),
-            track("L2", "nhac-phat-giao"),
-            track("L3", "phat-phap-trong-doi-song"),
-            track("L4", "phap-thoai"),
-            track("L5", "nhac-phat-giao"),
-            track("L6", "phap-thoai"),
-            track("L7", "phat-phap-trong-doi-song"),
-            track("L8", "phap-thoai"),
-            track("N9", "nhac-phat-giao")
-        )
+    fun priorityDownloadedPlaylistPlan_playsFullDownloadedPlaylistFirstThenContinuesCategoryOnline() {
         val nhacCategory = (1..10).map { track("N$it", "nhac-phat-giao") }
-        val downloaded = listOf(track("L2", "nhac-phat-giao"), track("N9", "nhac-phat-giao"))
-
-        val plan = PlaylistContinuityHelper.buildUnifiedOfflineLaunchPlan(
-            clickedTrack = downloaded[0], // L2
-            downloadedTracks = downloaded,
-            latest9 = latest9,
-            categoryOfLatest9Last = nhacCategory,
-            categoryOfClicked = nhacCategory
+        val customPlaylist = listOf(
+            track("D1", "phap-thoai"),
+            track("N9", "nhac-phat-giao"),
+            track("N10", "nhac-phat-giao")
         )
 
-        assertTrue(plan.isLatestPrefixMode)
-        assertEquals(1, plan.startIndex) // L2 ở vị trí 1 trong danh sách 9 bài mới nhất
-        assertEquals(latest9.map { it.id }, plan.initialTracks.map { it.id })
-        assertEquals("N10", plan.continuationTail[0].id)
-        assertEquals("N1", plan.continuationTail[1].id)
-    }
-
-    @Test
-    fun unifiedOfflineLaunchPlan_followsCategoryWhenNotInLatest9AndFallsBackOffline() {
-        val latest9 = (1..9).map { track("L$it", "phap-thoai") }
-        val nhacCategory = (1..5).map { track("N$it", "nhac-phat-giao") }
-        val downloaded = listOf(track("N3", "nhac-phat-giao"), track("N5", "nhac-phat-giao"))
-
-        // Online: theo danh mục Nhạc Phật Giáo
-        val onlinePlan = PlaylistContinuityHelper.buildUnifiedOfflineLaunchPlan(
-            clickedTrack = downloaded[0],
-            downloadedTracks = downloaded,
-            latest9 = latest9,
-            categoryOfLatest9Last = emptyList(),
-            categoryOfClicked = nhacCategory
+        // Online: ưu tiên cao nhất là phát trọn playlist đã tải [D1, N9, N10],
+        // CHỈ sau khi hết N10 mới chuyển sang bài đầu tiên (N1) của danh mục Nhạc Phật Giáo!
+        val onlinePlan = PlaylistContinuityHelper.buildPriorityDownloadedPlaylistPlan(
+            clickedTrack = customPlaylist[0],
+            downloadedPlaylist = customPlaylist,
+            categoryOfLastTrack = nhacCategory
         )
-        assertFalse(onlinePlan.isLatestPrefixMode)
-        assertEquals(2, onlinePlan.startIndex)
-        assertEquals(listOf("N1", "N2", "N3", "N4", "N5"), onlinePlan.initialTracks.map { it.id })
 
-        // Offline: quay về danh sách đã tải về
-        val offlinePlan = PlaylistContinuityHelper.buildUnifiedOfflineLaunchPlan(
-            clickedTrack = downloaded[1],
-            downloadedTracks = downloaded,
-            latest9 = emptyList(),
-            categoryOfLatest9Last = emptyList(),
-            categoryOfClicked = emptyList()
+        assertTrue(onlinePlan.isLatestPrefixMode)
+        assertEquals(0, onlinePlan.startIndex)
+        assertEquals(listOf("D1", "N9", "N10"), onlinePlan.initialTracks.map { it.id })
+        assertEquals("N1", onlinePlan.continuationTail[0].id)
+        assertEquals(10, onlinePlan.continuationTail.size)
+
+        // Offline: phát trọn playlist đã tải và tự lặp vòng (không có đuôi CMS)
+        val offlinePlan = PlaylistContinuityHelper.buildPriorityDownloadedPlaylistPlan(
+            clickedTrack = customPlaylist[1],
+            downloadedPlaylist = customPlaylist,
+            categoryOfLastTrack = emptyList()
         )
         assertFalse(offlinePlan.isLatestPrefixMode)
         assertEquals(1, offlinePlan.startIndex)
-        assertEquals(listOf("N3", "N5"), offlinePlan.initialTracks.map { it.id })
+        assertEquals(listOf("D1", "N9", "N10"), offlinePlan.initialTracks.map { it.id })
+        assertTrue(offlinePlan.continuationTail.isEmpty())
     }
 
     @Test

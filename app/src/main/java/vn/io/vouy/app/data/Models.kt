@@ -70,6 +70,13 @@ data class AudioTrack(
     }
 }
 
+data class CustomPlaylist(
+    val id: Long,
+    val name: String,
+    val trackIds: List<String> = emptyList(),
+    val createdAt: Long = 0L
+)
+
 data class PlaybackUiState(
     val hasTrack: Boolean = false,
     val isPlaying: Boolean = false,

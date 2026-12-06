@@ -26,6 +26,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import vn.io.vouy.app.data.AudioTrack
+import vn.io.vouy.app.data.CustomPlaylist
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.VouyDatabaseHelper
 import vn.io.vouy.app.security.VouySecurityPolicy
@@ -47,6 +48,9 @@ class DownloadRepository(
     private val _tracks = MutableStateFlow<List<AudioTrack>>(emptyList())
     val tracks: StateFlow<List<AudioTrack>> = _tracks.asStateFlow()
 
+    private val _playlists = MutableStateFlow<List<CustomPlaylist>>(emptyList())
+    val playlists: StateFlow<List<CustomPlaylist>> = _playlists.asStateFlow()
+
     val audioStorageDir: File
         get() {
             val base = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
@@ -58,6 +62,42 @@ class DownloadRepository(
 
     init {
         reloadFromDb()
+        reloadPlaylistsFromDb()
+    }
+
+    fun reloadPlaylistsFromDb() {
+        _playlists.value = db.getAllPlaylists()
+    }
+
+    fun createPlaylist(name: String, initialTrackIds: List<String> = emptyList()): Long {
+        val id = db.createPlaylist(name, initialTrackIds)
+        reloadPlaylistsFromDb()
+        return id
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        db.renamePlaylist(playlistId, newName)
+        reloadPlaylistsFromDb()
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        db.deletePlaylist(playlistId)
+        reloadPlaylistsFromDb()
+    }
+
+    fun setPlaylistTracks(playlistId: Long, trackIds: List<String>) {
+        db.setPlaylistTracks(playlistId, trackIds)
+        reloadPlaylistsFromDb()
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, trackId: String) {
+        db.addTrackToPlaylist(playlistId, trackId)
+        reloadPlaylistsFromDb()
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        db.removeTrackFromPlaylist(playlistId, trackId)
+        reloadPlaylistsFromDb()
     }
 
     fun getStorageMode(): String = prefs.getString(PREF_STORAGE_MODE, STORAGE_PUBLIC_MUSIC) ?: STORAGE_PUBLIC_MUSIC
@@ -329,6 +369,7 @@ class DownloadRepository(
         runCatching { File(stagingDir, "$safeId.etag").delete() }
         db.deleteTrack(trackId)
         reloadFromDb()
+        reloadPlaylistsFromDb()
     }
 
     fun getTotalStorageBytes(): Long {

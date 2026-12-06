@@ -168,13 +168,19 @@ class AudioPlayerController(
                 startTickerIfNeeded()
 
                 // Nếu đang phát danh sách 9 bài mới nhất -> nạp sẵn chuỗi nối tiếp theo danh mục của bài số 9
+                // (bỏ qua toàn bộ các bài đã nằm trong 9 bài mới nhất để không bao giờ phát ngược lại danh sách 9 bài)
                 if (isLatestMode) {
                     val lastTrack = tracks.lastOrNull()
                     if (lastTrack != null && lastTrack.category.isNotBlank()) {
+                        val alreadyPlayedIds = tracks.map { it.id }.toSet()
                         continuationJob = scope.launch {
                             val tailTracks = withContext(Dispatchers.IO) {
                                 val catList = PlaylistContinuityHelper.fetchCategoryTracks(lastTrack.category)
-                                PlaylistContinuityHelper.buildCategoryContinuationTail(lastTrack.id, catList)
+                                PlaylistContinuityHelper.buildCategoryContinuationTail(
+                                    lastTrackId = lastTrack.id,
+                                    categoryTracks = catList,
+                                    alreadyPlayedIds = alreadyPlayedIds
+                                )
                             }
                             if (tailTracks.isEmpty() || playSessionGen.get() != sessionGen) return@launch
                             val tailItems = withContext(Dispatchers.IO) {
@@ -205,85 +211,101 @@ class AudioPlayerController(
     }
 
     /**
-     * Mở 1 bài từ danh sách Pháp Thoại Đã Tải Về nhưng đồng bộ hàng đợi phát tiếp theo đúng chuẩn toàn hệ sinh thái:
-     *  - Online & nằm trong 9 bài mới nhất -> phát tiếp theo danh sách 9 bài mới nhất -> nối tiếp danh mục bài số 9 -> lặp vòng.
-     *  - Online & thuộc danh mục CMS -> phát tiếp theo danh mục CMS đó -> lặp vòng (luôn ưu tiên tệp đã tải trên máy).
-     *  - Offline -> phát liên tục & lặp vòng danh sách đã tải về.
+     * Phát danh sách Pháp Thoại Đã Tải Về / Playlist riêng với ƯU TIÊN CAO NHẤT:
+     *  1. Luôn phát trọn vẹn danh sách bài đã tải về / playlist riêng từ bài đang bấm cho đến bài cuối cùng.
+     *  2. CHỈ KHI NÀO ĐÃ PHÁT HẾT bài cuối cùng của playlist đã tải:
+     *     - Nếu có mạng (online): tự động nối tiếp sang danh mục CMS của bài cuối cùng đó (bỏ qua bài đã phát ->
+     *       thường là bài đầu tiên của danh mục) và lặp vòng liên tục.
+     *     - Nếu ngoại tuyến (offline): lặp vòng liên tục ngay trong chính danh sách đã tải về.
+     *  3. Tách biệt hoàn toàn với tính năng Hẹn giờ tắt.
      */
-    fun playFromDownloadedTrackUnified(
+    fun playDownloadedPlaylistWithPriority(
         clickedTrack: AudioTrack,
-        downloadedTracks: List<AudioTrack>,
+        downloadedPlaylist: List<AudioTrack>,
         isOnline: Boolean
     ) {
-        if (!isOnline) {
-            val idx = downloadedTracks.indexOfFirst { it.id == clickedTrack.id }.coerceAtLeast(0)
-            playPlaylist(downloadedTracks, idx, queueMode = QueueMode.OFFLINE_ONLY)
-            return
+        val baseList = if (downloadedPlaylist.any { it.id == clickedTrack.id }) {
+            downloadedPlaylist
+        } else {
+            listOf(clickedTrack) + downloadedPlaylist
         }
+        if (baseList.isEmpty()) return
 
+        val startIdx = baseList.indexOfFirst { it.id == clickedTrack.id }.coerceAtLeast(0)
         val sessionGen = playSessionGen.incrementAndGet()
         continuationJob?.cancel()
+        currentTracksMap.clear()
+        baseList.forEach { currentTracksMap[it.id] = it }
         retriedRemoteIds.clear()
 
         val action: () -> Unit = playBlock@{
             val mc = controller ?: return@playBlock
             scope.launch {
-                val (plan, initialItems, tailItems, startPosMs) = withContext(Dispatchers.IO) {
-                    val latest9 = PlaylistContinuityHelper.fetchLatestNineTracks()
-                    val inLatest = latest9.any { it.id == clickedTrack.id }
-                    val catOfLast = if (inLatest && latest9.isNotEmpty()) {
-                        PlaylistContinuityHelper.fetchCategoryTracks(latest9.last().category)
-                    } else emptyList()
-                    val catOfClicked = if (!inLatest && clickedTrack.category.isNotBlank()) {
-                        PlaylistContinuityHelper.fetchCategoryTracks(clickedTrack.category)
-                    } else emptyList()
-
-                    val resolvedPlan = PlaylistContinuityHelper.buildUnifiedOfflineLaunchPlan(
-                        clickedTrack = clickedTrack,
-                        downloadedTracks = downloadedTracks,
-                        latest9 = latest9,
-                        categoryOfLatest9Last = catOfLast,
-                        categoryOfClicked = catOfClicked
-                    )
-
-                    val initMedia = resolvedPlan.initialTracks.map { t ->
+                val (items, startPosMs) = withContext(Dispatchers.IO) {
+                    val db = VouyApplication.instance.database
+                    val builtItems = baseList.map { track ->
                         buildMediaItem(
-                            track = t,
-                            isLatestPrefix = resolvedPlan.isLatestPrefixMode,
+                            track = track,
+                            forceRemoteForId = null,
+                            isLatestPrefix = isOnline,
                             isContinuationEntry = false
                         )
                     }
-                    val tailMedia = resolvedPlan.continuationTail.mapIndexed { idx, t ->
-                        buildMediaItem(
-                            track = t,
-                            isLatestPrefix = false,
-                            isContinuationEntry = (idx == 0)
-                        )
-                    }
-
-                    val db = VouyApplication.instance.database
-                    val (savedPos, savedDur) = db.getPlaybackPositionInfo(clickedTrack.id)
+                    val (savedPos, savedDur) = db.getPlaybackPositionInfo(baseList[startIdx].id)
                     val safeResume = if (savedPos > 4_000L && (savedDur <= 0L || savedPos < savedDur - 15_000L)) {
                         savedPos
                     } else {
-                        if (savedPos > 0L) db.savePlaybackPosition(clickedTrack.id, 0L, savedDur)
+                        if (savedPos > 0L) db.savePlaybackPosition(baseList[startIdx].id, 0L, savedDur)
                         0L
                     }
-                    Quadruple(resolvedPlan, initMedia, tailMedia, safeResume)
+                    Pair(builtItems, safeResume)
                 }
 
                 if (playSessionGen.get() != sessionGen) return@launch
-                currentTracksMap.clear()
-                plan.initialTracks.forEach { currentTracksMap[it.id] = it }
-                plan.continuationTail.forEach { currentTracksMap[it.id] = it }
-
                 mc.volume = 1.0f
                 mc.repeatMode = Player.REPEAT_MODE_ALL
-                mc.setMediaItems(initialItems + tailItems, plan.startIndex, startPosMs)
+                mc.setMediaItems(items, startIdx, startPosMs)
                 mc.prepare()
                 mc.play()
                 publishState()
                 startTickerIfNeeded()
+
+                // Chỉ nối thêm đuôi CMS sau bài cuối của playlist đã tải khi có kết nối mạng
+                if (isOnline) {
+                    val lastTrack = baseList.lastOrNull()
+                    if (lastTrack != null) {
+                        continuationJob = scope.launch {
+                            val tailTracks = withContext(Dispatchers.IO) {
+                                val catTracks = if (lastTrack.category.isNotBlank()) {
+                                    PlaylistContinuityHelper.fetchCategoryTracks(lastTrack.category)
+                                } else {
+                                    val latest9 = PlaylistContinuityHelper.fetchLatestNineTracks()
+                                    val fallbackCat = latest9.lastOrNull()?.category.orEmpty()
+                                    if (fallbackCat.isNotBlank()) PlaylistContinuityHelper.fetchCategoryTracks(fallbackCat) else latest9
+                                }
+                                PlaylistContinuityHelper.buildPriorityDownloadedPlaylistPlan(
+                                    clickedTrack = clickedTrack,
+                                    downloadedPlaylist = baseList,
+                                    categoryOfLastTrack = catTracks
+                                ).continuationTail
+                            }
+                            if (tailTracks.isEmpty() || playSessionGen.get() != sessionGen) return@launch
+                            val tailItems = withContext(Dispatchers.IO) {
+                                tailTracks.mapIndexed { idx, track ->
+                                    currentTracksMap[track.id] = track
+                                    buildMediaItem(
+                                        track = track,
+                                        forceRemoteForId = null,
+                                        isLatestPrefix = false,
+                                        isContinuationEntry = (idx == 0)
+                                    )
+                                }
+                            }
+                            if (playSessionGen.get() != sessionGen) return@launch
+                            controller?.addMediaItems(tailItems)
+                        }
+                    }
+                }
             }
         }
 
@@ -294,8 +316,6 @@ class AudioPlayerController(
             connect()
         }
     }
-
-    private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     // Bug 2 fix: xử lý đúng STATE_ENDED (seekTo(0) rồi play) và STATE_IDLE (prepare() rồi play)
     fun togglePlayPause() {

@@ -3071,6 +3071,20 @@
                 }
             }
 
+            function findNextCategoryIndexSkippingPlayed(lastTrackId, playedList, catList) {
+                if (!Array.isArray(catList) || catList.length === 0) return 0;
+                const playedIds = new Set((Array.isArray(playedList) ? playedList : []).map((t) => t && t.id).filter(Boolean));
+                const pos = catList.findIndex((t) => t.id === lastTrackId);
+                const startOffset = pos !== -1 ? (pos + 1) % catList.length : 0;
+                for (let step = 0; step < catList.length; step++) {
+                    const idx = (startOffset + step) % catList.length;
+                    if (!playedIds.has(catList[idx].id)) {
+                        return idx;
+                    }
+                }
+                return 0;
+            }
+
             async function advanceNativeTrack() {
                 if (activeSource !== 'native' || !nativePlaylist.length) return;
                 if (nativeIndex < nativePlaylist.length - 1) {
@@ -3079,13 +3093,13 @@
                 }
                 if (nativePlaylistMode === 'latest' && !isContinuingCategory) {
                     const lastTrack = nativePlaylist[nativeIndex];
+                    const playedSnapshot = nativePlaylist.slice();
                     if (lastTrack && lastTrack.category) {
                         isContinuingCategory = true;
                         try {
                             const catList = await fetchCategoryPlaylistForContinuity(lastTrack.category);
                             if (activeSource === 'native' && catList.length > 0) {
-                                const pos = catList.findIndex((t) => t.id === lastTrack.id);
-                                const nextIdx = pos !== -1 ? (pos + 1) % catList.length : 0;
+                                const nextIdx = findNextCategoryIndexSkippingPlayed(lastTrack.id, playedSnapshot, catList);
                                 nativePlaylist = catList.slice();
                                 nativePlaylistMode = 'category';
                                 playNativeAt(nextIdx);

@@ -53,71 +53,72 @@ object PlaylistContinuityHelper {
     }
 
     /**
-     * Tạo chuỗi bài nối tiếp thuộc danh mục của bài cuối cùng (`lastTrackId`):
-     *  - Ví dụ danh mục có [N1..N10] và bài số 9 là N9 -> trả về [N10, N1, N2, ..., N8, N9].
-     *  - Khi ExoPlayer phát tiếp từ N9 -> sang N10 -> hết N10 tự động quay về N1 -> lặp vòng liên tục.
+     * Tạo chuỗi bài nối tiếp thuộc danh mục của bài cuối cùng (`lastTrackId`), BỎ QUA mọi bài
+     * đã có trong danh sách vừa nghe (`alreadyPlayedIds` — ví dụ 9 bài mới nhất hoặc playlist đã tải):
+     *  - Do danh sách 9 bài mới nhất xếp `-created` còn danh mục CMS xếp `+created`, các bài #8/#7/#3
+     *    cùng danh mục nằm ngay sau bài #9 ở cuối danh mục. Khi bỏ qua `alreadyPlayedIds`, bài số 10
+     *    sẽ chuyển thẳng về **bài đầu tiên chưa phát của danh mục đó** (hoặc bài kế tiếp chưa phát nếu có),
+     *    rồi lặp vòng toàn danh mục liên tục không bao giờ phát ngược lại danh sách 9 bài cũ!
      */
     fun buildCategoryContinuationTail(
         lastTrackId: String,
-        categoryTracks: List<AudioTrack>
+        categoryTracks: List<AudioTrack>,
+        alreadyPlayedIds: Set<String> = emptySet()
     ): List<AudioTrack> {
         if (categoryTracks.isEmpty()) return emptyList()
+        val n = categoryTracks.size
         val pos = categoryTracks.indexOfFirst { it.id == lastTrackId }
-        if (pos == -1) return categoryTracks
-        val after = if (pos + 1 < categoryTracks.size) {
-            categoryTracks.subList(pos + 1, categoryTracks.size)
-        } else {
-            emptyList()
+        val startOffset = if (pos != -1) (pos + 1) % n else 0
+
+        var chosenStart = 0
+        var foundUnplayed = false
+        for (step in 0 until n) {
+            val idx = (startOffset + step) % n
+            if (categoryTracks[idx].id !in alreadyPlayedIds) {
+                chosenStart = idx
+                foundUnplayed = true
+                break
+            }
         }
-        val upToAndIncluding = categoryTracks.subList(0, pos + 1)
-        return after + upToAndIncluding
+        if (!foundUnplayed) {
+            chosenStart = 0
+        }
+
+        val head = categoryTracks.subList(chosenStart, n)
+        val wrap = if (chosenStart > 0) categoryTracks.subList(0, chosenStart) else emptyList()
+        return head + wrap
     }
 
     /**
-     * Xây dựng kế hoạch hàng đợi đồng bộ khi người dùng mở 1 bài từ Thư Viện Đã Tải Về:
-     *  - Nếu online & bài nằm trong 9 bài mới nhất -> phát theo 9 bài mới nhất -> nối tiếp danh mục bài số 9 -> lặp vòng.
-     *  - Nếu online & bài thuộc 1 danh mục CMS khác -> phát theo danh mục CMS đó -> lặp vòng từ bài đầu tiên.
-     *  - Nếu offline (không có danh sách CMS) -> phát danh sách đã tải về & lặp vòng liên tục.
+     * Xây dựng kế hoạch phát với ƯU TIÊN CAO NHẤT cho danh sách Pháp Thoại Đã Tải Về / Playlist riêng:
+     *  1. Luôn phát trọn vẹn danh sách đã tải về / playlist riêng từ bài người dùng bấm đến bài cuối của playlist.
+     *  2. CHỈ KHI NÀO ĐÃ PHÁT HẾT bài cuối cùng của playlist đã tải:
+     *     - Nếu online: nối tiếp vào danh mục CMS của bài cuối cùng đó (bỏ qua bài đã phát -> bài đầu danh mục) rồi lặp vòng.
+     *     - Nếu offline: giữ `continuationTail` rỗng để ExoPlayer lặp vòng liên tục ngay trong danh sách đã tải.
      */
-    fun buildUnifiedOfflineLaunchPlan(
+    fun buildPriorityDownloadedPlaylistPlan(
         clickedTrack: AudioTrack,
-        downloadedTracks: List<AudioTrack>,
-        latest9: List<AudioTrack>,
-        categoryOfLatest9Last: List<AudioTrack>,
-        categoryOfClicked: List<AudioTrack>
+        downloadedPlaylist: List<AudioTrack>,
+        categoryOfLastTrack: List<AudioTrack>
     ): UnifiedQueuePlan {
-        val idxInLatest = latest9.indexOfFirst { it.id == clickedTrack.id }
-        if (idxInLatest != -1 && latest9.isNotEmpty()) {
-            val tail = buildCategoryContinuationTail(latest9.last().id, categoryOfLatest9Last)
-            return UnifiedQueuePlan(
-                initialTracks = latest9,
-                startIndex = idxInLatest,
-                continuationTail = tail,
-                isLatestPrefixMode = tail.isNotEmpty()
-            )
-        }
-
-        val idxInCat = categoryOfClicked.indexOfFirst { it.id == clickedTrack.id }
-        if (idxInCat != -1 && categoryOfClicked.isNotEmpty()) {
-            return UnifiedQueuePlan(
-                initialTracks = categoryOfClicked,
-                startIndex = idxInCat,
-                continuationTail = emptyList(),
-                isLatestPrefixMode = false
-            )
-        }
-
-        val fallbackList = if (downloadedTracks.any { it.id == clickedTrack.id }) {
-            downloadedTracks
+        val baseList = if (downloadedPlaylist.any { it.id == clickedTrack.id }) {
+            downloadedPlaylist
         } else {
-            listOf(clickedTrack) + downloadedTracks
+            listOf(clickedTrack) + downloadedPlaylist
         }
-        val fallbackIdx = fallbackList.indexOfFirst { it.id == clickedTrack.id }.coerceAtLeast(0)
+        val startIdx = baseList.indexOfFirst { it.id == clickedTrack.id }.coerceAtLeast(0)
+        val lastTrack = baseList.lastOrNull()
+        val playedIds = baseList.map { it.id }.toSet()
+        val tail = if (lastTrack != null && categoryOfLastTrack.isNotEmpty()) {
+            buildCategoryContinuationTail(lastTrack.id, categoryOfLastTrack, playedIds)
+        } else {
+            emptyList()
+        }
         return UnifiedQueuePlan(
-            initialTracks = fallbackList,
-            startIndex = fallbackIdx,
-            continuationTail = emptyList(),
-            isLatestPrefixMode = false
+            initialTracks = baseList,
+            startIndex = startIdx,
+            continuationTail = tail,
+            isLatestPrefixMode = tail.isNotEmpty()
         )
     }
 

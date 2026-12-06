@@ -42,6 +42,8 @@ import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -81,6 +83,7 @@ import vn.io.vouy.app.R
 import vn.io.vouy.app.VouyApplication
 import vn.io.vouy.app.auth.GoogleAuthHelper
 import vn.io.vouy.app.data.AudioTrack
+import vn.io.vouy.app.data.CustomPlaylist
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.PlaybackUiState
 import vn.io.vouy.app.databinding.ActivityMainBinding
@@ -134,6 +137,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var pendingLocationToWeb: Boolean = false
 
     private var allTracksCache: List<AudioTrack> = emptyList()
+    private var allPlaylistsCache: List<CustomPlaylist> = emptyList()
+    private var selectedCustomPlaylistId: Long? = null
     private var currentFilterCategory: String = FILTER_ALL
     private var currentSearchQuery: String = ""
     private var isLibraryVisible: Boolean = false
@@ -1413,9 +1418,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 if (audioController.state.value.trackId == track.id && audioController.state.value.hasTrack) {
                     audioController.togglePlayPause()
                 } else {
-                    audioController.playFromDownloadedTrackUnified(
+                    audioController.playDownloadedPlaylistWithPriority(
                         clickedTrack = track,
-                        downloadedTracks = completed,
+                        downloadedPlaylist = completed,
                         isOnline = offlineInterceptor.isNetworkAvailable()
                     )
                 }
@@ -1437,6 +1442,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         })
 
         lib.chipGroupFilter.setOnCheckedStateChangeListener { _, checkedIds ->
+            selectedCustomPlaylistId = null
             currentFilterCategory = when (checkedIds.firstOrNull()) {
                 R.id.chipDoiSong -> "phat-phap-trong-doi-song"
                 R.id.chipPhapThoai -> "phap-thoai"
@@ -1444,7 +1450,36 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 R.id.chipDownloading -> FILTER_DOWNLOADING
                 else -> FILTER_ALL
             }
+            renderCustomPlaylistChips()
             renderFilteredDownloads()
+        }
+
+        lib.btnCreatePlaylist.setOnClickListener {
+            showCreatePlaylistDialog()
+        }
+
+        lib.btnEditPlaylistTracks.setOnClickListener {
+            val active = allPlaylistsCache.find { it.id == selectedCustomPlaylistId } ?: return@setOnClickListener
+            showEditPlaylistTracksDialog(active)
+        }
+
+        lib.btnRenamePlaylist.setOnClickListener {
+            val active = allPlaylistsCache.find { it.id == selectedCustomPlaylistId } ?: return@setOnClickListener
+            showRenamePlaylistDialog(active)
+        }
+
+        lib.btnDeletePlaylist.setOnClickListener {
+            val active = allPlaylistsCache.find { it.id == selectedCustomPlaylistId } ?: return@setOnClickListener
+            MaterialAlertDialogBuilder(themedDialogContext())
+                .setTitle("Xóa playlist \"${active.name}\"?")
+                .setMessage("Chỉ xóa danh sách phát này; các tệp Pháp Thoại đã tải trong máy vẫn được giữ nguyên.")
+                .setPositiveButton("Xóa playlist") { _, _ ->
+                    VouyApplication.instance.downloadRepository.deletePlaylist(active.id)
+                    if (selectedCustomPlaylistId == active.id) selectedCustomPlaylistId = null
+                    Toast.makeText(this, "Đã xóa playlist ${active.name}", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Hủy", null)
+                .show()
         }
 
         lib.btnPlayAllOffline.setOnClickListener {
@@ -1452,7 +1487,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             if (completed.isEmpty()) {
                 Toast.makeText(this, "Chưa có bài Pháp Thoại nào đã tải xong", Toast.LENGTH_SHORT).show()
             } else {
-                audioController.playPlaylist(completed, 0, queueMode = AudioPlayerController.QueueMode.OFFLINE_ONLY)
+                audioController.playDownloadedPlaylistWithPriority(
+                    clickedTrack = completed.first(),
+                    downloadedPlaylist = completed,
+                    isOnline = offlineInterceptor.isNetworkAvailable()
+                )
             }
         }
 
@@ -1467,15 +1506,27 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val popup = PopupMenu(themedDialogContext(), anchor)
         if (track.status == DownloadStatus.FAILED) popup.menu.add(0, 1, 0, "Thử tải lại")
         if (track.status == DownloadStatus.COMPLETED) {
-            popup.menu.add(0, 5, 0, "Tải lại tệp âm thanh")
-            popup.menu.add(0, 2, 1, "Xuất bản sao vào Music/VoUy")
-            popup.menu.add(0, 3, 2, "Chia sẻ tệp âm thanh")
+            popup.menu.add(0, 6, 0, "Thêm vào Playlist...")
+            if (selectedCustomPlaylistId != null) {
+                popup.menu.add(0, 7, 1, "Gỡ khỏi playlist này")
+            }
+            popup.menu.add(0, 5, 2, "Tải lại tệp âm thanh")
+            popup.menu.add(0, 2, 3, "Xuất bản sao vào Music/VoUy")
+            popup.menu.add(0, 3, 4, "Chia sẻ tệp âm thanh")
         }
-        popup.menu.add(0, 4, 3, "Xóa khỏi bộ nhớ máy")
+        popup.menu.add(0, 4, 5, "Xóa khỏi bộ nhớ máy")
 
         popup.setOnMenuItemClickListener { item ->
             val repo = VouyApplication.instance.downloadRepository
             when (item.itemId) {
+                6 -> showAddTrackToPlaylistDialog(track)
+                7 -> {
+                    val pid = selectedCustomPlaylistId
+                    if (pid != null) {
+                        repo.removeTrackFromPlaylist(pid, track.id)
+                        Toast.makeText(this, "Đã gỡ \"${track.title}\" khỏi playlist", Toast.LENGTH_SHORT).show()
+                    }
+                }
                 1, 5 -> {
                     repo.enqueueDownload(track, forceRedownload = true)
                     Toast.makeText(this, "Đang tải lại: ${track.title}", Toast.LENGTH_SHORT).show()
@@ -1528,6 +1579,207 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             startActivity(Intent.createChooser(intent, "Chia sẻ Pháp Thoại"))
         }.onFailure {
             Toast.makeText(this, "Không thể chia sẻ tệp này", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showCreatePlaylistDialog(preselectTrackId: String? = null) {
+        if (isFinishing || isDestroyed) return
+        val dlgCtx = themedDialogContext()
+        val density = resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val padV = (12 * density).toInt()
+        val input = EditText(dlgCtx).apply {
+            hint = "VD: Nghe buổi tối, Nhạc thiền sáng..."
+            setSingleLine(true)
+            setTextColor(Color.parseColor(if (isCurrentThemeDark) "#E8DCC4" else "#5D2E2E"))
+            setHintTextColor(Color.parseColor(if (isCurrentThemeDark) "#B8A995" else "#8A6C64"))
+        }
+        val wrap = LinearLayout(dlgCtx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, (4 * density).toInt())
+            addView(input)
+        }
+        val completedTracks = allTracksCache.filter { it.status == DownloadStatus.COMPLETED }
+        MaterialAlertDialogBuilder(dlgCtx)
+            .setTitle("Tạo Playlist Đã Tải Về")
+            .setMessage("Đặt tên danh sách phát riêng cho các bài Pháp Thoại đã tải trên máy:")
+            .setView(wrap)
+            .setPositiveButton("Tiếp tục") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty()
+                if (name.isBlank()) {
+                    Toast.makeText(this, "Vui lòng nhập tên playlist", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val initialIds = if (preselectTrackId != null) listOf(preselectTrackId) else emptyList()
+                val newId = VouyApplication.instance.downloadRepository.createPlaylist(name, initialIds)
+                if (newId > 0L) {
+                    selectedCustomPlaylistId = newId
+                    renderCustomPlaylistChips()
+                    renderFilteredDownloads()
+                    Toast.makeText(this, "Đã tạo playlist \"$name\"", Toast.LENGTH_SHORT).show()
+                    if (preselectTrackId == null && completedTracks.isNotEmpty()) {
+                        val created = VouyApplication.instance.downloadRepository.playlists.value.find { it.id == newId }
+                        if (created != null) showEditPlaylistTracksDialog(created)
+                    }
+                }
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun showRenamePlaylistDialog(playlist: CustomPlaylist) {
+        if (isFinishing || isDestroyed) return
+        val dlgCtx = themedDialogContext()
+        val density = resources.displayMetrics.density
+        val padH = (20 * density).toInt()
+        val input = EditText(dlgCtx).apply {
+            setText(playlist.name)
+            setSelection(playlist.name.length)
+            setSingleLine(true)
+            setTextColor(Color.parseColor(if (isCurrentThemeDark) "#E8DCC4" else "#5D2E2E"))
+        }
+        val wrap = LinearLayout(dlgCtx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padH, (10 * density).toInt(), padH, (4 * density).toInt())
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(dlgCtx)
+            .setTitle("Đổi tên Playlist")
+            .setView(wrap)
+            .setPositiveButton("Lưu") { _, _ ->
+                val newName = input.text?.toString()?.trim().orEmpty()
+                if (newName.isNotBlank()) {
+                    VouyApplication.instance.downloadRepository.renamePlaylist(playlist.id, newName)
+                    Toast.makeText(this, "Đã đổi tên thành \"$newName\"", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun showEditPlaylistTracksDialog(playlist: CustomPlaylist) {
+        if (isFinishing || isDestroyed) return
+        val completed = allTracksCache.filter { it.status == DownloadStatus.COMPLETED }
+        if (completed.isEmpty()) {
+            Toast.makeText(this, "Hãy tải ít nhất 1 bài Pháp Thoại về máy trước khi thêm vào playlist", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = completed.map { it.title }.toTypedArray()
+        val selectedSet = playlist.trackIds.toMutableSet()
+        val checked = BooleanArray(completed.size) { idx -> completed[idx].id in selectedSet }
+
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Chọn bài cho \"${playlist.name}\"")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                val tid = completed[which].id
+                if (isChecked) selectedSet.add(tid) else selectedSet.remove(tid)
+            }
+            .setPositiveButton("Lưu danh sách") { _, _ ->
+                // Giữ thứ tự cũ cho bài đã có, nối thêm bài mới chọn xuống dưới
+                val ordered = mutableListOf<String>()
+                playlist.trackIds.forEach { if (it in selectedSet) ordered.add(it) }
+                completed.forEach { if (it.id in selectedSet && it.id !in ordered) ordered.add(it.id) }
+                VouyApplication.instance.downloadRepository.setPlaylistTracks(playlist.id, ordered)
+                Toast.makeText(this, "Đã cập nhật ${ordered.size} bài vào \"${playlist.name}\"", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun showAddTrackToPlaylistDialog(track: AudioTrack) {
+        if (isFinishing || isDestroyed) return
+        val playlists = allPlaylistsCache
+        if (playlists.isEmpty()) {
+            showCreatePlaylistDialog(preselectTrackId = track.id)
+            return
+        }
+        val labels = playlists.map { pl ->
+            val count = pl.trackIds.count { tid -> allTracksCache.any { it.id == tid && it.status == DownloadStatus.COMPLETED } }
+            "${pl.name} ($count bài)"
+        }.toTypedArray()
+        val checked = BooleanArray(playlists.size) { idx -> track.id in playlists[idx].trackIds }
+        val chosen = checked.copyOf()
+
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Thêm vào Playlist")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                chosen[which] = isChecked
+            }
+            .setPositiveButton("Lưu") { _, _ ->
+                val repo = VouyApplication.instance.downloadRepository
+                playlists.forEachIndexed { idx, pl ->
+                    if (chosen[idx] && track.id !in pl.trackIds) {
+                        repo.addTrackToPlaylist(pl.id, track.id)
+                    } else if (!chosen[idx] && track.id in pl.trackIds) {
+                        repo.removeTrackFromPlaylist(pl.id, track.id)
+                    }
+                }
+                Toast.makeText(this, "Đã cập nhật playlist cho \"${track.title}\"", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("+ Tạo playlist mới") { _, _ ->
+                showCreatePlaylistDialog(preselectTrackId = track.id)
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun renderCustomPlaylistChips() {
+        val lib = binding.libraryPanel
+        val container = lib.playlistChipsContainer
+        container.removeAllViews()
+
+        val playlists = allPlaylistsCache
+        if (playlists.isEmpty()) {
+            lib.playlistChipsScroll.visibility = View.GONE
+            lib.activePlaylistBar.visibility = View.GONE
+            return
+        }
+
+        lib.playlistChipsScroll.visibility = View.VISIBLE
+        val density = resources.displayMetrics.density
+        val isDark = isCurrentThemeDark
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
+        val pillBgColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+
+        val completedIds = allTracksCache.filter { it.status == DownloadStatus.COMPLETED }.map { it.id }.toSet()
+
+        playlists.forEach { pl ->
+            val validCount = pl.trackIds.count { it in completedIds }
+            val isSelected = selectedCustomPlaylistId == pl.id
+            val pill = TextView(this).apply {
+                text = "♫ ${pl.name} ($validCount)"
+                textSize = 12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                setBackgroundResource(R.drawable.bg_pill_soft)
+                backgroundTintList = ColorStateList.valueOf(if (isSelected) clayColor else pillBgColor)
+                setTextColor(if (isSelected) onClayColor else inkColor)
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = (7 * density).toInt()
+                }
+                setOnClickListener {
+                    selectedCustomPlaylistId = if (selectedCustomPlaylistId == pl.id) null else pl.id
+                    renderCustomPlaylistChips()
+                    renderFilteredDownloads()
+                }
+            }
+            container.addView(pill)
+        }
+
+        val activePl = playlists.find { it.id == selectedCustomPlaylistId }
+        if (activePl != null) {
+            val validCount = activePl.trackIds.count { it in completedIds }
+            lib.activePlaylistBar.visibility = View.VISIBLE
+            lib.tvActivePlaylistInfo.text = "♫ ${activePl.name} • $validCount bài"
+        } else {
+            lib.activePlaylistBar.visibility = View.GONE
         }
     }
 
@@ -2340,8 +2592,19 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 launch {
                     VouyApplication.instance.downloadRepository.tracks.collect { tracks ->
                         allTracksCache = tracks
+                        renderCustomPlaylistChips()
                         renderFilteredDownloads()
                         pushDownloadStatesToWeb()
+                    }
+                }
+                launch {
+                    VouyApplication.instance.downloadRepository.playlists.collect { playlists ->
+                        allPlaylistsCache = playlists
+                        if (selectedCustomPlaylistId != null && playlists.none { it.id == selectedCustomPlaylistId }) {
+                            selectedCustomPlaylistId = null
+                        }
+                        renderCustomPlaylistChips()
+                        renderFilteredDownloads()
                     }
                 }
                 launch {
@@ -2357,6 +2620,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun getFilteredTracks(): List<AudioTrack> {
         val q = currentSearchQuery.lowercase(Locale.ROOT)
+        val activePlaylist = selectedCustomPlaylistId?.let { pid -> allPlaylistsCache.find { it.id == pid } }
+        if (activePlaylist != null) {
+            val byId = allTracksCache.associateBy { it.id }
+            return activePlaylist.trackIds.mapNotNull { byId[it] }.filter { t ->
+                val queryOk = q.isEmpty() ||
+                    t.title.lowercase(Locale.ROOT).contains(q) ||
+                    t.categoryName.lowercase(Locale.ROOT).contains(q)
+                queryOk
+            }
+        }
         return allTracksCache.filter { t ->
             val catOk = when (currentFilterCategory) {
                 FILTER_ALL -> true
@@ -2378,10 +2651,25 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.tvLibraryStats.text = "$completedCount bài • ${DownloadedTrackAdapter.formatBytes(totalBytes)} • Nghe mọi lúc không cần mạng"
         lib.tvStorageLocationLabel.text = "Lưu tại: ${repo.getStorageDisplayLabel()}"
 
+        val activePlaylist = selectedCustomPlaylistId?.let { pid -> allPlaylistsCache.find { it.id == pid } }
         val filtered = getFilteredTracks()
         downloadedAdapter.submitList(filtered)
         lib.emptyDownloadsView.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         lib.rvDownloadedTracks.visibility = if (filtered.isEmpty()) View.GONE else View.VISIBLE
+
+        if (filtered.isEmpty()) {
+            if (activePlaylist != null) {
+                lib.tvEmptyTitle.text = "Playlist \"${activePlaylist.name}\" chưa có bài nào"
+                lib.tvEmptySub.text = "Chạm nút 'Chọn bài' ở phía trên để thêm các bài Pháp Thoại đã tải vào danh sách phát này."
+                lib.btnGoToRadio.text = "Chọn bài vào Playlist"
+                lib.btnGoToRadio.setOnClickListener { showEditPlaylistTracksDialog(activePlaylist) }
+            } else {
+                lib.tvEmptyTitle.text = "Chưa có Pháp Thoại nào trong máy"
+                lib.tvEmptySub.text = "Chạm biểu tượng Tải xuống bên cạnh mỗi bài Pháp Thoại ở Trang Chủ hoặc Radio để nghe ngoại tuyến không cần mạng."
+                lib.btnGoToRadio.text = "Mở Radio Pháp Thoại"
+                lib.btnGoToRadio.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_radio }
+            }
+        }
     }
 
     private fun renderMiniPlayer(state: PlaybackUiState) {
@@ -2861,6 +3149,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.etSearchDownloads.setTextColor(inkColor)
         lib.etSearchDownloads.setHintTextColor(mutedColor)
         lib.etSearchDownloads.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+
+        lib.tvPlaylistSectionLabel.setTextColor(inkColor)
+        lib.btnCreatePlaylist.setTextColor(clayColor)
+        lib.btnCreatePlaylist.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        lib.activePlaylistBar.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        lib.tvActivePlaylistInfo.setTextColor(inkColor)
+        lib.btnEditPlaylistTracks.setTextColor(clayColor)
+        lib.btnRenamePlaylist.setTextColor(mutedColor)
+        renderCustomPlaylistChips()
 
         lib.storageLocationBar.backgroundTintList = ColorStateList.valueOf(pillBgColor)
         lib.tvStorageLocationLabel.setTextColor(inkColor)
