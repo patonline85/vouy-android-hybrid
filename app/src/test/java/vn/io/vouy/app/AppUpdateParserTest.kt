@@ -84,4 +84,56 @@ class AppUpdateParserTest {
         assertEquals("https://dl.vouy.io.vn/VoUy-Android-v2.4.23.apk", parsed!!.downloadUrl)
         assertEquals(validSha.uppercase(), parsed.sha256)
     }
+
+    @Test
+    fun parseAdminStagingStatusJson_parsesPublicAndStagingAndRejectsUntrusted() {
+        val validJson = """
+            {
+              "success": true,
+              "publicLatest": {
+                "version": "2.4.27",
+                "fileName": "VoUy-Android-v2.4.27.apk",
+                "apkUrl": "https://dl.vouy.io.vn/VoUy-Android-v2.4.27.apk",
+                "size": "5.18 MB",
+                "isStaging": false
+              },
+              "stagingLatest": {
+                "version": "2.4.28",
+                "fileName": "VoUy-Android-v2.4.28.apk",
+                "apkUrl": "https://dl.vouy.io.vn/admin/staging/download/VoUy-Android-v2.4.28.apk",
+                "size": "5.21 MB",
+                "isStaging": true
+              }
+            }
+        """.trimIndent()
+
+        val status = AppUpdateManager.parseAdminStagingStatusJson(validJson)
+        assertNotNull(status)
+        assertEquals("2.4.27", status!!.publicLatest?.versionName)
+        assertEquals(false, status.publicLatest?.isStaging)
+        assertEquals("2.4.28", status.stagingLatest?.versionName)
+        assertEquals(true, status.stagingLatest?.isStaging)
+        assertEquals(
+            "https://dl.vouy.io.vn/admin/staging/download/VoUy-Android-v2.4.28.apk",
+            status.stagingLatest?.downloadUrl
+        )
+
+        val untrustedJson = """
+            {
+              "success": true,
+              "publicLatest": null,
+              "stagingLatest": {
+                "version": "9.9.9",
+                "fileName": "evil.apk",
+                "apkUrl": "https://evil.example/evil.apk"
+              }
+            }
+        """.trimIndent()
+        val filtered = AppUpdateManager.parseAdminStagingStatusJson(untrustedJson)
+        assertNotNull(filtered)
+        assertNull(filtered!!.stagingLatest)
+
+        val failedJson = """{"success": false, "error": "Unauthorized"}"""
+        assertNull(AppUpdateManager.parseAdminStagingStatusJson(failedJson))
+    }
 }

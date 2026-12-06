@@ -121,7 +121,8 @@
         #home-view.hidden,
         #eco-topbar.hidden,
         #lotus-mini-player.hidden,
-        #btn-pwa-install.hidden {
+        #btn-pwa-install.hidden,
+        #android-app-invite-modal.hidden {
             display: none !important;
         }
 
@@ -1595,6 +1596,62 @@
                 <li><strong>Bước 3:</strong> Bấm <strong>Thêm</strong> ở góc trên bên phải.</li>
             </ol>
             <button id="btn-ok-ios-modal" class="w-full bg-clay text-white font-bold py-2.5 rounded-xl text-sm">Đã hiểu</button>
+        </div>
+    </div>
+
+    <!-- POPUP MỜI CÀI ĐẶT ỨNG DỤNG ANDROID (CHỈ HIỆN TRÊN TRÌNH DUYỆT ĐIỆN THOẠI ANDROID KHI CHƯA CÀI APP) -->
+    <div id="android-app-invite-modal" class="fixed inset-0 z-[10065] bg-ink/65 flex items-center justify-center p-4 hidden" role="dialog" aria-modal="true" aria-labelledby="android-invite-heading">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 text-center border border-clay/20 relative">
+            <button type="button" id="btn-close-android-invite" aria-label="Đóng thông báo"
+                class="absolute top-4 right-4 w-8 h-8 rounded-full bg-paper hover:bg-clay/10 flex items-center justify-center text-ink/60 hover:text-clay transition-colors cursor-pointer">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-paper border border-clay/15 shadow-sm flex items-center justify-center p-2">
+                <img src="logo.png" alt="Logo Vô Úy" class="w-full h-full object-contain rounded-xl">
+            </div>
+
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-clay/10 text-clay text-[11px] font-bold uppercase tracking-wider mb-2">
+                <i class="fa-brands fa-android text-xs"></i>
+                <span>Ứng Dụng Vô Úy Android</span>
+            </span>
+
+            <h3 id="android-invite-heading" class="text-lg font-bold text-ink font-art mb-1.5">
+                Cài Đặt Ứng Dụng Vô Úy
+            </h3>
+            <p class="text-xs text-ink/70 mb-4 leading-relaxed">
+                Tải ứng dụng chính thức dành riêng cho điện thoại Android để trải nghiệm mượt mà hơn:
+            </p>
+
+            <ul class="text-left text-xs text-ink space-y-2.5 bg-paper p-3.5 rounded-2xl border border-clay/10 mb-5">
+                <li class="flex items-start gap-2.5">
+                    <i class="fa-solid fa-cloud-arrow-down text-clay mt-0.5 w-4 text-center shrink-0"></i>
+                    <span><strong>Tải Pháp Thoại về máy</strong>, nghe liên tục mọi lúc không cần mạng.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <i class="fa-solid fa-bell text-clay mt-0.5 w-4 text-center shrink-0"></i>
+                    <span><strong>Nhắc Lịch Âm Mùng 1, Ngày Rằm</strong> và giờ Niệm Kinh hằng ngày.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <i class="fa-solid fa-spa text-clay mt-0.5 w-4 text-center shrink-0"></i>
+                    <span><strong>Tích hợp trọn vẹn</strong> Radio, Vô Úy Blog, Lịch Âm &amp; Kinh Văn.</span>
+                </li>
+            </ul>
+
+            <a id="btn-android-invite-download" href="https://dl.vouy.io.vn/" target="_blank" rel="noopener noreferrer"
+                class="w-full bg-clay hover:bg-clayHover text-white font-bold py-3.5 px-4 rounded-2xl shadow-sm transition-colors active:scale-95 flex items-center justify-center gap-2 text-sm">
+                <i class="fa-brands fa-android text-base"></i>
+                <span>Tải về ứng dụng Android</span>
+            </a>
+
+            <div class="mt-3 flex items-center justify-between gap-2 text-xs">
+                <button type="button" id="btn-android-invite-installed" class="text-ink/60 hover:text-clay font-medium py-1.5 px-2 transition-colors cursor-pointer">
+                    Tôi đã cài rồi
+                </button>
+                <button type="button" id="btn-android-invite-later" class="text-ink/60 hover:text-ink font-medium py-1.5 px-2 transition-colors cursor-pointer">
+                    Để sau
+                </button>
+            </div>
         </div>
     </div>
 
@@ -4040,6 +4097,104 @@
                     }
                 }
             }
+        })();
+
+        // POPUP MỜI TẢI ỨNG DỤNG ANDROID (CHỈ HIỆN TRÊN TRÌNH DUYỆT ĐIỆN THOẠI ANDROID KHI CHƯA CÀI APP)
+        (function initAndroidAppInvite() {
+            const modal = document.getElementById('android-app-invite-modal');
+            if (!modal) return;
+
+            const ACK_KEY = 'vouy_android_app_invite_ack_v1';
+            const DISMISS_UNTIL_KEY = 'vouy_android_app_invite_until_v1';
+            const DISMISS_DAYS = 7;
+
+            function isRunningInsideVouyAndroidApp() {
+                try {
+                    if (window.VouyNative) return true;
+                    if (document.documentElement.classList.contains('is-android-app')) return true;
+                    if (/VouyAndroidApp/i.test(navigator.userAgent || '')) return true;
+                    if (window.parent && window.parent !== window) return true;
+                } catch (_e) {}
+                return false;
+            }
+
+            function isAndroidMobileBrowser() {
+                const ua = navigator.userAgent || '';
+                // Ẩn tuyệt đối trên iOS, macOS, Windows, ChromeOS và máy tính bàn
+                if (/iPhone|iPad|iPod|Macintosh|Windows NT|CrOS/i.test(ua)) return false;
+                if (!/Android/i.test(ua)) return false;
+                // Chỉ nhận trình duyệt điện thoại Android
+                const isMobileUa = /Mobile/i.test(ua);
+                const isSmallTouchScreen = (navigator.maxTouchPoints > 0) &&
+                    Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 600;
+                if (!isMobileUa && !isSmallTouchScreen) return false;
+                // Ẩn nếu đang mở dưới dạng ứng dụng độc lập (PWA / TWA)
+                const isStandaloneMode = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+                    window.navigator.standalone === true;
+                if (isStandaloneMode) return false;
+                return true;
+            }
+
+            async function hasInstalledOrDismissedAndroidApp() {
+                try {
+                    if (localStorage.getItem(ACK_KEY) === 'installed') return true;
+                    const until = Number(localStorage.getItem(DISMISS_UNTIL_KEY) || '0');
+                    if (Number.isFinite(until) && until > Date.now()) return true;
+                } catch (_e) {}
+
+                // Kiểm tra qua API getInstalledRelatedApps trên Chrome Android (nếu trình duyệt hỗ trợ)
+                try {
+                    if (typeof navigator.getInstalledRelatedApps === 'function') {
+                        const related = await navigator.getInstalledRelatedApps();
+                        if (Array.isArray(related) && related.some((app) =>
+                            app && (app.id === 'vn.io.vouy.app' || String(app.url || '').includes('vouy.io.vn'))
+                        )) {
+                            return true;
+                        }
+                    }
+                } catch (_e) {}
+                return false;
+            }
+
+            function isBusyWithOtherModalOrSubView() {
+                const homeEl = document.getElementById('home-view');
+                if (homeEl && homeEl.classList.contains('hidden')) return true;
+                const blockingIds = ['login-modal', 'register-modal', 'password-modal', 'weather-search-modal', 'ios-install-modal'];
+                return blockingIds.some((id) => {
+                    const el = document.getElementById(id);
+                    return el && !el.classList.contains('hidden');
+                });
+            }
+
+            function closeInvite(mode) {
+                modal.classList.add('hidden');
+                try {
+                    if (mode === 'installed') {
+                        localStorage.setItem(ACK_KEY, 'installed');
+                    } else if (mode === 'later') {
+                        localStorage.setItem(DISMISS_UNTIL_KEY, String(Date.now() + DISMISS_DAYS * 24 * 60 * 60 * 1000));
+                    } else if (mode === 'download') {
+                        localStorage.setItem(DISMISS_UNTIL_KEY, String(Date.now() + 3 * 24 * 60 * 60 * 1000));
+                    }
+                } catch (_e) {}
+            }
+
+            document.getElementById('btn-close-android-invite')?.addEventListener('click', () => closeInvite('later'));
+            document.getElementById('btn-android-invite-later')?.addEventListener('click', () => closeInvite('later'));
+            document.getElementById('btn-android-invite-installed')?.addEventListener('click', () => closeInvite('installed'));
+            document.getElementById('btn-android-invite-download')?.addEventListener('click', () => closeInvite('download'));
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) closeInvite('later');
+            });
+
+            if (isRunningInsideVouyAndroidApp() || !isAndroidMobileBrowser()) return;
+
+            window.setTimeout(async () => {
+                if (isRunningInsideVouyAndroidApp() || !isAndroidMobileBrowser()) return;
+                if (await hasInstalledOrDismissedAndroidApp()) return;
+                if (isBusyWithOtherModalOrSubView()) return;
+                modal.classList.remove('hidden');
+            }, 1600);
         })();
     </script>
 </body>

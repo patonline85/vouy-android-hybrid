@@ -12,6 +12,14 @@
   "theme_color": "#8C4A4A",
   "lang": "vi",
   "categories": ["education", "lifestyle", "utilities"],
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "play",
+      "id": "vn.io.vouy.app",
+      "url": "https://dl.vouy.io.vn/"
+    }
+  ],
   "icons": [
     {
       "src": "/logo.png?v=3",

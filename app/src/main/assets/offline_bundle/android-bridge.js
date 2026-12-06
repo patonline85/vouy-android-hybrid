@@ -28,6 +28,7 @@
         html.is-android-app #pwa-update-toast,
         html.is-android-app #pwa-offline-toast,
         html.is-android-app #ios-install-modal,
+        html.is-android-app #android-app-invite-modal,
         html.is-android-app #lotus-mini-player,
         html.is-android-app #eco-topbar,
         html.is-android-app #assistive-btn {
@@ -910,7 +911,12 @@
     function syncAuthStateToNative() {
         try {
             const loggedIn = document.body ? !document.body.classList.contains('is-guest') : false;
-            native.onAuthStateChanged?.(loggedIn, localStorage.getItem('savedEmail') || '', localStorage.getItem('savedRole') || '');
+            const role = localStorage.getItem('savedRole') || '';
+            native.onAuthStateChanged?.(loggedIn, localStorage.getItem('savedEmail') || '', role);
+            if (typeof native.syncAdminReleaseToken === 'function') {
+                const adminTok = (loggedIn && role === 'super_admin') ? (localStorage.getItem('admin_token') || '') : '';
+                native.syncAdminReleaseToken(adminTok);
+            }
         } catch (_e) {}
     }
 

@@ -13,8 +13,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import vn.io.vouy.app.BuildConfig
 import vn.io.vouy.app.R
@@ -32,7 +35,13 @@ data class AppUpdateInfo(
     val fileName: String,
     val sizeLabel: String = "",
     val changelog: String = "",
-    val sha256: String = ""
+    val sha256: String = "",
+    val isStaging: Boolean = false
+)
+
+data class AdminReleaseChannelStatus(
+    val publicLatest: AppUpdateInfo?,
+    val stagingLatest: AppUpdateInfo?
 )
 
 /**
@@ -45,6 +54,10 @@ object AppUpdateManager {
 
     const val UPDATE_BASE_URL = "https://dl.vouy.io.vn/"
     const val UPDATE_JSON_URL = "https://dl.vouy.io.vn/latest.json"
+    const val ADMIN_STAGING_LATEST_URL = "https://dl.vouy.io.vn/admin/staging/latest.json"
+    const val ADMIN_STAGING_PROMOTE_URL = "https://dl.vouy.io.vn/admin/staging/promote"
+    const val ADMIN_STAGING_DISCARD_URL = "https://dl.vouy.io.vn/admin/staging/discard"
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private const val PREF_LAST_AUTO_CHECK_MS = "update_last_auto_check_ms"
     private const val PREF_SKIPPED_VERSION = "update_skipped_version"
     private const val PREF_LAST_NOTIFIED_VERSION = "update_last_notified_version"
@@ -135,30 +148,127 @@ object AppUpdateManager {
 
     fun parseOptionalLatestJson(rawJson: String, baseUrl: String = UPDATE_BASE_URL): AppUpdateInfo? {
         return runCatching {
-            val obj = JSONObject(rawJson)
-            val ver = normalizeVersionString(obj.optString("version").ifBlank { obj.optString("versionName") })
-            val rawUrl = obj.optString("apkUrl").ifBlank { obj.optString("url") }.trim()
-            if (ver.isBlank() || rawUrl.isBlank()) return null
-            val cleanBase = baseUrl.trimEnd('/')
-            val fullUrl = when {
-                rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true) -> rawUrl
-                rawUrl.startsWith("/") -> "$cleanBase$rawUrl"
-                else -> "$cleanBase/$rawUrl"
-            }
-            if (!VouySecurityPolicy.isTrustedUpdateApkUrl(fullUrl)) return null
-            val fileName = fullUrl.substringBefore('?').substringAfterLast('/').ifBlank { "VoUy-Android-v$ver.apk" }
-            val rawSha256 = obj.optString("sha256").trim().uppercase()
-                .takeIf { it.matches(Regex("^[0-9A-F]{64}$")) }
-                .orEmpty()
-            AppUpdateInfo(
-                versionName = ver,
-                downloadUrl = fullUrl,
-                fileName = fileName,
-                sizeLabel = obj.optString("size").trim(),
-                changelog = obj.optString("changelog").ifBlank { obj.optString("notes") }.trim(),
-                sha256 = rawSha256
-            )
+            parseReleaseJsonObject(JSONObject(rawJson), baseUrl, forceStaging = null)
         }.getOrNull()
+    }
+
+    private fun parseReleaseJsonObject(
+        obj: JSONObject?,
+        baseUrl: String = UPDATE_BASE_URL,
+        forceStaging: Boolean? = null
+    ): AppUpdateInfo? {
+        if (obj == null) return null
+        val ver = normalizeVersionString(obj.optString("version").ifBlank { obj.optString("versionName") })
+        val rawUrl = obj.optString("apkUrl").ifBlank { obj.optString("url") }.trim()
+        if (ver.isBlank() || rawUrl.isBlank()) return null
+        val cleanBase = baseUrl.trimEnd('/')
+        val fullUrl = when {
+            rawUrl.startsWith("http://", ignoreCase = true) || rawUrl.startsWith("https://", ignoreCase = true) -> rawUrl
+            rawUrl.startsWith("/") -> "$cleanBase$rawUrl"
+            else -> "$cleanBase/$rawUrl"
+        }
+        if (!VouySecurityPolicy.isTrustedUpdateApkUrl(fullUrl)) return null
+        val fileName = obj.optString("fileName").trim()
+            .ifBlank { fullUrl.substringBefore('?').substringAfterLast('/') }
+            .ifBlank { "VoUy-Android-v$ver.apk" }
+        val rawSha256 = obj.optString("sha256").trim().uppercase()
+            .takeIf { it.matches(Regex("^[0-9A-F]{64}$")) }
+            .orEmpty()
+        val isStagingFlag = forceStaging ?: obj.optBoolean("isStaging", false)
+        return AppUpdateInfo(
+            versionName = ver,
+            downloadUrl = fullUrl,
+            fileName = fileName,
+            sizeLabel = obj.optString("size").trim(),
+            changelog = obj.optString("changelog").ifBlank { obj.optString("notes") }.trim(),
+            sha256 = rawSha256,
+            isStaging = isStagingFlag
+        )
+    }
+
+    fun parseAdminStagingStatusJson(rawJson: String, baseUrl: String = UPDATE_BASE_URL): AdminReleaseChannelStatus? {
+        return runCatching {
+            val root = JSONObject(rawJson)
+            if (!root.optBoolean("success", false)) return null
+            val publicLatest = parseReleaseJsonObject(root.optJSONObject("publicLatest"), baseUrl, forceStaging = false)
+            val stagingLatest = parseReleaseJsonObject(root.optJSONObject("stagingLatest"), baseUrl, forceStaging = true)
+            AdminReleaseChannelStatus(publicLatest = publicLatest, stagingLatest = stagingLatest)
+        }.getOrNull()
+    }
+
+    private fun isDlVouyHttpsUrl(rawUrl: String): Boolean {
+        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
+        return parsed.isHttps && parsed.host.equals("dl.vouy.io.vn", ignoreCase = true)
+    }
+
+    suspend fun fetchAdminStagingStatus(adminToken: String): Result<AdminReleaseChannelStatus> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = adminToken.trim()
+            if (token.isBlank()) throw SecurityException("Chưa có phiên Super Admin hợp lệ")
+            val noCache = CacheControl.Builder().noCache().noStore().build()
+            val req = Request.Builder()
+                .url(ADMIN_STAGING_LATEST_URL)
+                .cacheControl(noCache)
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", "VouyAndroidApp/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val rawBody = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val serverErr = runCatching { JSONObject(rawBody).optString("error") }.getOrNull().orEmpty()
+                    throw IllegalStateException(serverErr.ifBlank { "Lỗi kiểm tra kênh thử nghiệm (HTTP ${resp.code})" })
+                }
+                parseAdminStagingStatusJson(rawBody, UPDATE_BASE_URL)
+                    ?: throw IllegalStateException("Phản hồi kênh thử nghiệm không hợp lệ")
+            }
+        }
+    }
+
+    suspend fun promoteStagingRelease(adminToken: String, fileName: String): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = adminToken.trim()
+            if (token.isBlank()) throw SecurityException("Chưa có phiên Super Admin hợp lệ")
+            val payload = JSONObject().apply { put("fileName", fileName.trim()) }.toString()
+            val req = Request.Builder()
+                .url(ADMIN_STAGING_PROMOTE_URL)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", "VouyAndroidApp/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val rawBody = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(rawBody) }.getOrNull()
+                if (!resp.isSuccessful || obj == null || !obj.optBoolean("success", false)) {
+                    val errMsg = obj?.optString("error").orEmpty()
+                    throw IllegalStateException(errMsg.ifBlank { "Không thể công khai phiên bản (HTTP ${resp.code})" })
+                }
+                parseReleaseJsonObject(obj, UPDATE_BASE_URL, forceStaging = false)
+                    ?: throw IllegalStateException("Công khai thành công nhưng thiếu thông tin tệp")
+            }
+        }
+    }
+
+    suspend fun discardStagingRelease(adminToken: String, fileName: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = adminToken.trim()
+            if (token.isBlank()) throw SecurityException("Chưa có phiên Super Admin hợp lệ")
+            val payload = JSONObject().apply { put("fileName", fileName.trim()) }.toString()
+            val req = Request.Builder()
+                .url(ADMIN_STAGING_DISCARD_URL)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("Authorization", "Bearer $token")
+                .header("User-Agent", "VouyAndroidApp/${BuildConfig.VERSION_NAME}")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                val rawBody = resp.body?.string().orEmpty()
+                val obj = runCatching { JSONObject(rawBody) }.getOrNull()
+                if (!resp.isSuccessful || obj == null || !obj.optBoolean("success", false)) {
+                    val errMsg = obj?.optString("error").orEmpty()
+                    throw IllegalStateException(errMsg.ifBlank { "Không thể xóa bản thử nghiệm (HTTP ${resp.code})" })
+                }
+                obj.optString("deleted").ifBlank { fileName }
+            }
+        }
     }
 
     suspend fun fetchLatestRelease(): AppUpdateInfo? = withContext(Dispatchers.IO) {
@@ -284,6 +394,7 @@ object AppUpdateManager {
     suspend fun downloadApk(
         context: Context,
         info: AppUpdateInfo,
+        authToken: String = "",
         onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
@@ -311,10 +422,15 @@ object AppUpdateManager {
             }
             if (tmpFile.exists()) tmpFile.delete()
 
-            val req = Request.Builder()
+            val reqBuilder = Request.Builder()
                 .url(info.downloadUrl)
                 .header("User-Agent", "VouyAndroidApp/${BuildConfig.VERSION_NAME}")
-                .build()
+            // Chỉ gắn Bearer JWT cho kênh thử nghiệm Admin trên đúng tên miền HTTPS dl.vouy.io.vn
+            val cleanAuth = authToken.trim()
+            if (info.isStaging && cleanAuth.isNotBlank() && isDlVouyHttpsUrl(info.downloadUrl)) {
+                reqBuilder.header("Authorization", "Bearer $cleanAuth")
+            }
+            val req = reqBuilder.build()
 
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {

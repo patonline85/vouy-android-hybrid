@@ -31,6 +31,14 @@ on:
         required: false
         type: boolean
         default: true
+      r2_channel:
+        description: "Kênh R2: staging (Admin kiểm thử trước) hoặc public (công khai ngay)"
+        required: false
+        type: choice
+        default: "staging"
+        options:
+          - staging
+          - public
       build_play_aab:
         description: "Đóng gói thêm Play AAB (lưu riêng trong Actions Artifacts)"
         required: false
@@ -78,6 +86,7 @@ jobs:
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
           INPUT_PUBLISH_RELEASE: ${{ github.event.inputs.publish_release }}
           INPUT_UPLOAD_R2: ${{ github.event.inputs.upload_r2 }}
+          INPUT_R2_CHANNEL: ${{ github.event.inputs.r2_channel }}
           INPUT_BUILD_PLAY_AAB: ${{ github.event.inputs.build_play_aab }}
         run: |
           VER_CODE="$((100 + RUN_NUMBER))"
@@ -98,6 +107,7 @@ jobs:
             SHOULD_RELEASE="$([[ "$INPUT_PUBLISH_RELEASE" == "true" ]] && echo "true" || echo "false")"
             SHOULD_R2="$([[ "$INPUT_UPLOAD_R2" == "true" ]] && echo "true" || echo "false")"
             SHOULD_AAB="$([[ "$INPUT_BUILD_PLAY_AAB" == "true" ]] && echo "true" || echo "false")"
+            R2_CHANNEL="$([[ "$INPUT_R2_CHANNEL" == "public" ]] && echo "public" || echo "staging")"
           else
             if [[ "$REF_TYPE" == "tag" || "$REF_NAME" == "main" || "$REF_NAME" == "master" ]]; then
               SHOULD_RELEASE="true"
@@ -107,14 +117,16 @@ jobs:
               SHOULD_R2="false"
             fi
             SHOULD_AAB="true"
+            R2_CHANNEL="staging"
           fi
 
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
           echo "should_publish_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "should_upload_r2=${SHOULD_R2}" >> "$GITHUB_OUTPUT"
+          echo "r2_channel=${R2_CHANNEL}" >> "$GITHUB_OUTPUT"
           echo "should_build_aab=${SHOULD_AAB}" >> "$GITHUB_OUTPUT"
-          echo "Building Vô Úy Android v${VER_NAME} (versionCode=${VER_CODE}) | release=${SHOULD_RELEASE} | r2=${SHOULD_R2} | playAab=${SHOULD_AAB}"
+          echo "Building Vô Úy Android v${VER_NAME} (versionCode=${VER_CODE}) | release=${SHOULD_RELEASE} | r2=${SHOULD_R2} (${R2_CHANNEL}) | playAab=${SHOULD_AAB}"
 
       - name: Configure Firebase google-services.json (if secret provided)
         shell: bash
@@ -267,22 +279,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER_NAME: ${{ steps.version.outputs.name }}
+          R2_CHANNEL: ${{ steps.version.outputs.r2_channel }}
           APK_NAME: ${{ steps.pkg.outputs.apk_name }}
           APK_FILE: ${{ steps.pkg.outputs.apk_file }}
         run: |
           TAG="v${VER_NAME}"
-          TITLE="Vô Úy Android ${TAG}"
-          NOTES="$(printf '%s\n' \
-            "Bản cài đặt chính thức **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`)." \
-            "" \
-            "### Tải và cài đặt trực tiếp" \
-            "- **\`${APK_NAME}\`**: tải tệp APK ngay bên dưới hoặc tải trực tiếp từ [dl.vouy.io.vn](https://dl.vouy.io.vn/${APK_NAME})." \
-            "- Hỗ trợ tự động kiểm tra cập nhật, nghe Pháp Thoại chạy nền & ngoại tuyến, đồng bộ chế độ Sáng/Tối theo hệ thống và lưu tệp ứng dụng con vào bộ nhớ thiết bị.")"
+          if [[ "$R2_CHANNEL" == "public" ]]; then
+            TITLE="Vô Úy Android ${TAG}"
+            NOTES="$(printf '%s\n' \
+              "Bản cài đặt chính thức **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`)." \
+              "" \
+              "### Tải và cài đặt trực tiếp" \
+              "- **\`${APK_NAME}\`**: tải tệp APK ngay bên dưới hoặc tải trực tiếp từ [dl.vouy.io.vn](https://dl.vouy.io.vn/${APK_NAME})." \
+              "- Hỗ trợ tự động kiểm tra cập nhật, nghe Pháp Thoại chạy nền & ngoại tuyến, đồng bộ chế độ Sáng/Tối theo hệ thống và lưu tệp ứng dụng con vào bộ nhớ thiết bị.")"
+            PRERELEASE_FLAG=()
+          else
+            TITLE="Vô Úy Android ${TAG} (Pre-release)"
+            NOTES="$(printf '%s\n' \
+              "Bản thử nghiệm **Vô Úy Android Hybrid ${TAG}** (\`vn.io.vouy.app\`) — đang ở kênh **Staging** chờ Super Admin kiểm thử trước khi công khai lên \`dl.vouy.io.vn\`." \
+              "" \
+              "### Quy trình phát hành" \
+              "- Tệp **\`${APK_NAME}\`** đã được đẩy vào ngăn riêng \`staging/\` trên Cloudflare R2 (người dùng phổ thông chưa nhận thông báo cập nhật)." \
+              "- Tài khoản Super Admin có thể bấm **Cài thử** và **Công khai** trực tiếp ngay trên ứng dụng Android sau khi kiểm thử ổn định.")"
+            PRERELEASE_FLAG=(--prerelease)
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_FILE" --clobber
           else
             gh release create "$TAG" "$APK_FILE" \
+              "${PRERELEASE_FLAG[@]}" \
               --title "$TITLE" \
               --notes "$NOTES"
           fi
@@ -295,6 +321,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_CHANNEL: ${{ steps.version.outputs.r2_channel }}
           APK_FILE: ${{ steps.pkg.outputs.apk_file }}
           APK_NAME: ${{ steps.pkg.outputs.apk_name }}
           AWS_DEFAULT_REGION: auto
@@ -318,10 +345,16 @@ jobs:
           ACCOUNT_CLEAN="${ACCOUNT_CLEAN%.r2.cloudflarestorage.com}"
           ENDPOINT="https://${ACCOUNT_CLEAN}.r2.cloudflarestorage.com"
 
-          echo "Uploading ${APK_NAME} to Cloudflare R2 bucket '${BUCKET}'..."
+          if [[ "$R2_CHANNEL" == "public" ]]; then
+            R2_OBJECT_KEY="${APK_NAME}"
+          else
+            R2_OBJECT_KEY="staging/${APK_NAME}"
+          fi
+
+          echo "Uploading ${APK_NAME} to Cloudflare R2 bucket '${BUCKET}' at key '${R2_OBJECT_KEY}' (channel=${R2_CHANNEL})..."
           AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
           AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
-          aws s3 cp "$APK_FILE" "s3://${BUCKET}/${APK_NAME}" \
+          aws s3 cp "$APK_FILE" "s3://${BUCKET}/${R2_OBJECT_KEY}" \
             --endpoint-url "$ENDPOINT" \
             --content-type "application/vnd.android.package-archive" \
             --no-progress
@@ -331,12 +364,16 @@ jobs:
           AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
           aws s3api head-object \
             --bucket "$BUCKET" \
-            --key "$APK_NAME" \
+            --key "$R2_OBJECT_KEY" \
             --endpoint-url "$ENDPOINT" \
             --query '{ContentType:ContentType,ContentLength:ContentLength,ETag:ETag}' \
             --output table || true
 
-          echo "Uploaded successfully! Live URL: https://dl.vouy.io.vn/${APK_NAME}"
+          if [[ "$R2_CHANNEL" == "public" ]]; then
+            echo "Uploaded to PUBLIC channel! Live URL: https://dl.vouy.io.vn/${APK_NAME}"
+          else
+            echo "Uploaded to STAGING channel (${R2_OBJECT_KEY})! Only verified Super Admin devices can preview & promote."
+          fi
 
       - name: Clean up temporary sensitive files
         if: always()

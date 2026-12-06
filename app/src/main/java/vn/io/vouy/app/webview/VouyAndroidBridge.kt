@@ -39,6 +39,7 @@ class VouyAndroidBridge(
         fun onRouteChanged(host: String, mode: String)
         fun onSidebarStateChanged(isOpen: Boolean)
         fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String)
+        fun onAdminReleaseTokenSynced(token: String)
         fun onSyncLunarCalendarData(rawMarkdown: String)
         fun onRequestCurrentLocation()
         fun onFileExportStarted(fileName: String)
@@ -200,6 +201,12 @@ class VouyAndroidBridge(
         if (!isTrustedOrigin()) return
         CookieManager.getInstance().flush()
         callbacks.onAuthStateChanged(loggedIn, email, role)
+    }
+
+    @JavascriptInterface
+    fun syncAdminReleaseToken(token: String) {
+        if (!isTrustedOrigin()) return
+        callbacks.onAdminReleaseTokenSynced(token.trim())
     }
 
     @JavascriptInterface

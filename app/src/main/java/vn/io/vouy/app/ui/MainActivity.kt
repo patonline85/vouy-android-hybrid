@@ -176,12 +176,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var lastSidebarHudMs: Long = 0L
     private var gestureHudHideRunnable: Runnable? = null
     private var isLoggedInWeb: Boolean = false
+    private var currentWebRole: String = ""
+    private var adminReleaseJwt: String = ""
     private var pendingAuthTarget: String? = null
     private var pendingAuthNonce: String? = null
     private var isGoogleAuthInFlight: Boolean = false
     private var latestAvailableUpdate: AppUpdateInfo? = null
+    private var latestPublicRelease: AppUpdateInfo? = null
+    private var latestStagingRelease: AppUpdateInfo? = null
     private var isUpdateBannerDismissedThisSession: Boolean = false
+    private var isAdminBannerDismissedThisSession: Boolean = false
     private var lastAutoUpdateCheckMs: Long = 0L
+    private var lastAdminStagingCheckMs: Long = 0L
     private var pendingInstallApkFile: File? = null
     private var updateDownloadJob: Job? = null
 
@@ -2081,13 +2087,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
             listOf(
                 sb.divNotif1, sb.divNotif2, sb.divNotif3, sb.divNotif4,
-                sb.divStorage1, sb.divStorage2, sb.divApp1, sb.divApp2
+                sb.divStorage1, sb.divStorage2, sb.divAdminStaging, sb.divApp1, sb.divApp2
             ).forEach { it.setBackgroundColor(dividerColor) }
 
             listOf(
                 sb.ivThemeIcon, sb.ivRemindLunar, sb.ivRemindChant, sb.ivPushRadio,
                 sb.ivPushBlog, sb.ivTestNotif, sb.ivWifiOnly, sb.ivStorageFolder,
-                sb.ivStudioStorageFolder, sb.ivCheckUpdate, sb.ivPermissions, sb.ivPrivacy
+                sb.ivStudioStorageFolder, sb.ivCheckUpdate, sb.ivAdminStaging, sb.ivPermissions, sb.ivPrivacy
             ).forEach { iv ->
                 iv.imageTintList = ColorStateList.valueOf(clayColor)
                 iv.backgroundTintList = ColorStateList.valueOf(pillBgColor)
@@ -2097,19 +2103,19 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 sb.tvThemeTitle, sb.tvRemindLunarTitle, sb.tvRemindChantTitle,
                 sb.tvPushRadioTitle, sb.tvPushBlogTitle, sb.tvTestNotifTitle,
                 sb.tvWifiOnlyTitle, sb.tvStorageFolderTitle, sb.tvStudioStorageTitle,
-                sb.tvCheckUpdateTitle, sb.tvPermissionsTitle, sb.tvPrivacyTitle
+                sb.tvCheckUpdateTitle, sb.tvAdminStagingTitle, sb.tvPermissionsTitle, sb.tvPrivacyTitle
             ).forEach { it.setTextColor(inkColor) }
 
             listOf(
                 sb.tvThemeSub, sb.tvRemindLunarSub, sb.tvRemindChantSub,
                 sb.tvChantTimeLabel, sb.tvPushRadioSub, sb.tvPushBlogSub,
                 sb.tvTestNotifSub, sb.tvWifiOnlySub, sb.tvStorageFolderSub,
-                sb.tvStudioStorageSub, sb.tvCheckUpdateSub, sb.tvPermissionsSub, sb.tvPrivacySub
+                sb.tvStudioStorageSub, sb.tvCheckUpdateSub, sb.tvAdminStagingSub, sb.tvPermissionsSub, sb.tvPrivacySub
             ).forEach { it.setTextColor(mutedColor) }
 
             listOf(
                 sb.ivChantTimeChevron, sb.ivTestNotifChevron, sb.ivStorageChevron,
-                sb.ivStudioStorageChevron, sb.ivUpdateChevron, sb.ivPermChevron, sb.ivPrivacyChevron
+                sb.ivStudioStorageChevron, sb.ivUpdateChevron, sb.ivAdminStagingChevron, sb.ivPermChevron, sb.ivPrivacyChevron
             ).forEach { it.imageTintList = ColorStateList.valueOf(mutedColor) }
 
             listOf(
@@ -2215,6 +2221,39 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     sb.tvUpdateBadge.setTextColor(clayColor)
                     sb.tvUpdateBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
                 }
+            }
+
+            if (isSuperAdminActive()) {
+                sb.divAdminStaging.visibility = View.VISIBLE
+                sb.rowAdminStaging.visibility = View.VISIBLE
+                val st = latestStagingRelease
+                when {
+                    hasNewerStagingToTest() && st != null -> {
+                        sb.tvAdminStagingTitle.text = "Có bản thử nghiệm mới (Admin)"
+                        sb.tvAdminStagingSub.text = "Chạm để cài thử v${st.versionName} trước khi công khai"
+                        sb.tvAdminStagingBadge.text = "Test v${st.versionName}"
+                        sb.tvAdminStagingBadge.setTextColor(clayColor)
+                        sb.tvAdminStagingBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+                    }
+                    hasCurrentStagingReadyToPromote() && st != null -> {
+                        sb.tvAdminStagingTitle.text = "Công khai bản v${st.versionName}"
+                        sb.tvAdminStagingSub.text = "Đã test ổn định? Chạm để phát hành lên dl.vouy.io.vn"
+                        sb.tvAdminStagingBadge.text = "Công khai"
+                        sb.tvAdminStagingBadge.setTextColor(successColor)
+                        sb.tvAdminStagingBadge.backgroundTintList = ColorStateList.valueOf(successBg)
+                    }
+                    else -> {
+                        val pubLabel = latestPublicRelease?.let { "v${it.versionName}" } ?: "v$curVer"
+                        sb.tvAdminStagingTitle.text = "Kênh thử nghiệm (Admin)"
+                        sb.tvAdminStagingSub.text = "Bản công khai hiện tại: $pubLabel • Chạm để kiểm tra"
+                        sb.tvAdminStagingBadge.text = "Admin"
+                        sb.tvAdminStagingBadge.setTextColor(clayColor)
+                        sb.tvAdminStagingBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+                    }
+                }
+            } else {
+                sb.divAdminStaging.visibility = View.GONE
+                sb.rowAdminStaging.visibility = View.GONE
             }
 
             val (grantedCount, totalCount) = countGrantedPermissions()
@@ -2328,6 +2367,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             checkAppUpdate(forceManual = true)
         }
 
+        sb.rowAdminStaging.setOnClickListener {
+            sheet.dismiss()
+            if (latestStagingRelease != null) {
+                showAdminStagingDialog()
+            } else {
+                Toast.makeText(this, "Đang kiểm tra kênh thử nghiệm Admin...", Toast.LENGTH_SHORT).show()
+                checkAdminStagingChannel(forceManual = true)
+            }
+        }
+
         sb.rowPermissions.setOnClickListener {
             showPermissionsCenterDialog()
         }
@@ -2343,31 +2392,67 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runCatching { sheet.show() }
     }
 
+    private fun isSuperAdminActive(): Boolean =
+        !BuildConfig.IS_PLAY_STORE &&
+            BuildConfig.ENABLE_SELF_UPDATE &&
+            isLoggedInWeb &&
+            currentWebRole.equals("super_admin", ignoreCase = true) &&
+            adminReleaseJwt.isNotBlank()
+
+    private fun hasNewerStagingToTest(): Boolean {
+        if (!isSuperAdminActive()) return false
+        val st = latestStagingRelease ?: return false
+        return AppUpdateManager.compareVersions(st.versionName, AppUpdateManager.currentVersionName()) > 0
+    }
+
+    private fun hasCurrentStagingReadyToPromote(): Boolean {
+        if (!isSuperAdminActive()) return false
+        val st = latestStagingRelease ?: return false
+        val curVer = AppUpdateManager.currentVersionName()
+        if (AppUpdateManager.compareVersions(curVer, st.versionName) < 0) return false
+        val pub = latestPublicRelease
+        return pub == null || AppUpdateManager.compareVersions(st.versionName, pub.versionName) > 0
+    }
+
     private fun setupTopUpdateBanner() {
         binding.btnUpdateBannerAction.setOnClickListener {
-            val info = latestAvailableUpdate ?: return@setOnClickListener
-            AppUpdateManager.clearSkippedVersion(this)
-            hideTopUpdateBanner()
-            startUpdateDownloadAndInstall(info)
+            when {
+                hasNewerStagingToTest() -> {
+                    val st = latestStagingRelease ?: return@setOnClickListener
+                    hideTopUpdateBanner()
+                    startUpdateDownloadAndInstall(st)
+                }
+                hasCurrentStagingReadyToPromote() -> {
+                    val st = latestStagingRelease ?: return@setOnClickListener
+                    confirmAndPromoteStagingRelease(st)
+                }
+                else -> {
+                    val info = latestAvailableUpdate ?: return@setOnClickListener
+                    AppUpdateManager.clearSkippedVersion(this)
+                    hideTopUpdateBanner()
+                    startUpdateDownloadAndInstall(info)
+                }
+            }
         }
         binding.updateBannerTextArea.setOnClickListener {
-            val info = latestAvailableUpdate ?: return@setOnClickListener
-            showUpdateAvailableDialog(info)
+            if (hasNewerStagingToTest() || hasCurrentStagingReadyToPromote()) {
+                showAdminStagingDialog()
+            } else {
+                val info = latestAvailableUpdate ?: return@setOnClickListener
+                showUpdateAvailableDialog(info)
+            }
         }
         binding.btnUpdateBannerDismiss.setOnClickListener {
-            isUpdateBannerDismissedThisSession = true
+            if (hasNewerStagingToTest() || hasCurrentStagingReadyToPromote()) {
+                isAdminBannerDismissedThisSession = true
+            } else {
+                isUpdateBannerDismissedThisSession = true
+            }
             hideTopUpdateBanner()
         }
     }
 
-    private fun showTopUpdateBanner(info: AppUpdateInfo) {
-        if (isFinishing || isDestroyed || BuildConfig.IS_PLAY_STORE || !BuildConfig.ENABLE_SELF_UPDATE) return
-        binding.tvUpdateBannerTitle.text = "Có bản cập nhật mới v${info.versionName}"
-        binding.tvUpdateBannerSub.text = if (info.sizeLabel.isNotBlank()) {
-            "Phiên bản mới (${info.sizeLabel}) • Chạm để nâng cấp"
-        } else {
-            "Đã có phiên bản mới trên dl.vouy.io.vn"
-        }
+    private fun revealTopUpdateBannerCard() {
         val card = binding.updateBannerCard
         if (card.visibility != View.VISIBLE) {
             card.alpha = 0f
@@ -2380,6 +2465,57 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         }
+    }
+
+    private fun refreshTopUpdateBanner(forceShow: Boolean = false) {
+        if (isFinishing || isDestroyed || BuildConfig.IS_PLAY_STORE || !BuildConfig.ENABLE_SELF_UPDATE) return
+        val curVer = AppUpdateManager.currentVersionName()
+
+        if (hasNewerStagingToTest()) {
+            val st = latestStagingRelease ?: return
+            if (isAdminBannerDismissedThisSession && !forceShow) return
+            binding.tvUpdateBannerTitle.text = "Bản thử nghiệm v${st.versionName} (Admin)"
+            binding.tvUpdateBannerSub.text = if (st.sizeLabel.isNotBlank()) {
+                "Chưa công khai (${st.sizeLabel}) • Chạm để cài thử"
+            } else {
+                "Bản chờ duyệt trên staging • Chạm để cài thử"
+            }
+            binding.btnUpdateBannerAction.text = "Cài thử"
+            revealTopUpdateBannerCard()
+            return
+        }
+
+        if (hasCurrentStagingReadyToPromote()) {
+            val st = latestStagingRelease ?: return
+            if (isAdminBannerDismissedThisSession && !forceShow) return
+            val pubLabel = latestPublicRelease?.let { "v${it.versionName}" } ?: "chưa có"
+            binding.tvUpdateBannerTitle.text = "Đang test bản v${st.versionName} (Chưa công khai)"
+            binding.tvUpdateBannerSub.text = "Công khai hiện tại: $pubLabel • Ổn định thì công khai"
+            binding.btnUpdateBannerAction.text = "Công khai"
+            revealTopUpdateBannerCard()
+            return
+        }
+
+        val pubUpdate = latestAvailableUpdate
+        if (pubUpdate != null && AppUpdateManager.compareVersions(pubUpdate.versionName, curVer) > 0) {
+            if (isUpdateBannerDismissedThisSession && !forceShow) return
+            showTopUpdateBanner(pubUpdate)
+            return
+        }
+
+        hideTopUpdateBanner()
+    }
+
+    private fun showTopUpdateBanner(info: AppUpdateInfo) {
+        if (isFinishing || isDestroyed || BuildConfig.IS_PLAY_STORE || !BuildConfig.ENABLE_SELF_UPDATE) return
+        binding.tvUpdateBannerTitle.text = "Có bản cập nhật mới v${info.versionName}"
+        binding.tvUpdateBannerSub.text = if (info.sizeLabel.isNotBlank()) {
+            "Phiên bản mới (${info.sizeLabel}) • Chạm để nâng cấp"
+        } else {
+            "Đã có phiên bản mới trên dl.vouy.io.vn"
+        }
+        binding.btnUpdateBannerAction.text = "Cập nhật"
+        revealTopUpdateBannerCard()
     }
 
     private fun hideTopUpdateBanner() {
@@ -2395,6 +2531,169 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 card.translationY = 0f
             }
             .start()
+    }
+
+    private fun checkAdminStagingChannel(forceManual: Boolean) {
+        if (!isSuperAdminActive() || !offlineInterceptor.isNetworkAvailable()) return
+        val now = System.currentTimeMillis()
+        if (!forceManual && (now - lastAdminStagingCheckMs) < 60_000L) return
+        lastAdminStagingCheckMs = now
+
+        val tokenSnapshot = adminReleaseJwt
+        lifecycleScope.launch {
+            val res = AppUpdateManager.fetchAdminStagingStatus(tokenSnapshot)
+            if (isFinishing || isDestroyed) return@launch
+            res.onSuccess { status ->
+                latestPublicRelease = status.publicLatest
+                latestStagingRelease = status.stagingLatest
+                if (forceManual) {
+                    isAdminBannerDismissedThisSession = false
+                }
+                refreshTopUpdateBanner(forceShow = forceManual)
+                refreshActiveSheets()
+                if (forceManual) {
+                    showAdminStagingDialog()
+                }
+            }.onFailure { err ->
+                if (forceManual) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        err.localizedMessage ?: "Không thể kiểm tra kênh thử nghiệm Admin",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    private fun showAdminStagingDialog() {
+        if (isFinishing || isDestroyed || !isSuperAdminActive()) return
+        val curVer = AppUpdateManager.currentVersionName()
+        val pub = latestPublicRelease
+        val st = latestStagingRelease
+
+        val pubLine = pub?.let { "v${it.versionName} (${it.sizeLabel.ifBlank { it.fileName }})" } ?: "Chưa có"
+        val stLine = st?.let { "v${it.versionName} (${it.sizeLabel.ifBlank { it.fileName }})" } ?: "Không có bản chờ duyệt"
+        val statusNote = when {
+            st == null -> "Hiện chưa có bản APK thử nghiệm nào trong ngăn staging/."
+            AppUpdateManager.compareVersions(st.versionName, curVer) > 0 ->
+                "Bạn đang chạy v$curVer. Nên bấm 'Cài thử' để kiểm thử trên máy trước khi công khai cho toàn bộ người dùng."
+            pub == null || AppUpdateManager.compareVersions(st.versionName, pub.versionName) > 0 ->
+                "Máy bạn đã cài bản thử nghiệm v${st.versionName}. Nếu đã kiểm tra ổn định, bấm 'Công khai' để đẩy lên nút Tải về trên dl.vouy.io.vn và thông báo cho người dùng."
+            else ->
+                "Bản v${st.versionName} không mới hơn bản công khai hiện tại."
+        }
+
+        val message = "Phiên bản đang chạy: v$curVer\n" +
+            "Bản công khai (người dùng): $pubLine\n" +
+            "Bản thử nghiệm (Admin): $stLine\n\n$statusNote"
+
+        val builder = MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Kênh Thử Nghiệm & Phát Hành (Admin)")
+            .setMessage(message)
+
+        when {
+            st != null && AppUpdateManager.compareVersions(st.versionName, curVer) > 0 -> {
+                builder.setPositiveButton("Cài thử v${st.versionName}") { _, _ ->
+                    startUpdateDownloadAndInstall(st)
+                }
+                builder.setNeutralButton("Công khai luôn") { _, _ ->
+                    confirmAndPromoteStagingRelease(st)
+                }
+                builder.setNegativeButton("Xóa bản nháp") { _, _ ->
+                    confirmAndDiscardStagingRelease(st)
+                }
+            }
+            st != null && (pub == null || AppUpdateManager.compareVersions(st.versionName, pub.versionName) > 0) -> {
+                builder.setPositiveButton("Công khai v${st.versionName}") { _, _ ->
+                    confirmAndPromoteStagingRelease(st)
+                }
+                builder.setNeutralButton("Xóa bản nháp") { _, _ ->
+                    confirmAndDiscardStagingRelease(st)
+                }
+                builder.setNegativeButton("Đóng", null)
+            }
+            else -> {
+                builder.setPositiveButton("Quét lại") { _, _ ->
+                    checkAdminStagingChannel(forceManual = true)
+                }
+                builder.setNegativeButton("Đóng", null)
+            }
+        }
+        builder.show()
+    }
+
+    private fun confirmAndPromoteStagingRelease(staging: AppUpdateInfo) {
+        if (isFinishing || isDestroyed || !isSuperAdminActive()) return
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Công khai Vô Úy v${staging.versionName}?")
+            .setMessage(
+                "Tệp ${staging.fileName} sẽ được chuyển ra kênh công khai trên dl.vouy.io.vn:\n" +
+                    "• Nút 'Tải về ứng dụng Android' sẽ cập nhật ngay sang v${staging.versionName}.\n" +
+                    "• Toàn bộ người dùng Android sẽ nhận được thông báo cập nhật mới.\n\n" +
+                    "Xác nhận bản này đã test ổn định?"
+            )
+            .setPositiveButton("Xác nhận công khai") { _, _ ->
+                executePromoteStagingRelease(staging)
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun executePromoteStagingRelease(staging: AppUpdateInfo) {
+        val tokenSnapshot = adminReleaseJwt
+        Toast.makeText(this, "Đang công khai v${staging.versionName} lên dl.vouy.io.vn...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val res = AppUpdateManager.promoteStagingRelease(tokenSnapshot, staging.fileName)
+            if (isFinishing || isDestroyed) return@launch
+            res.onSuccess { promoted ->
+                latestPublicRelease = promoted
+                latestStagingRelease = null
+                latestAvailableUpdate = null
+                isAdminBannerDismissedThisSession = false
+                refreshTopUpdateBanner()
+                refreshActiveSheets()
+                Toast.makeText(
+                    this@MainActivity,
+                    "Đã công khai Vô Úy v${promoted.versionName} lên dl.vouy.io.vn!",
+                    Toast.LENGTH_LONG
+                ).show()
+            }.onFailure { err ->
+                Toast.makeText(
+                    this@MainActivity,
+                    err.localizedMessage ?: "Không thể công khai phiên bản lúc này",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun confirmAndDiscardStagingRelease(staging: AppUpdateInfo) {
+        if (isFinishing || isDestroyed || !isSuperAdminActive()) return
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Xóa bản thử nghiệm v${staging.versionName}?")
+            .setMessage("Xóa tệp ${staging.fileName} khỏi ngăn staging/? Bản công khai hiện tại của người dùng vẫn giữ nguyên.")
+            .setPositiveButton("Xóa bản thử nghiệm") { _, _ ->
+                val tokenSnapshot = adminReleaseJwt
+                lifecycleScope.launch {
+                    val res = AppUpdateManager.discardStagingRelease(tokenSnapshot, staging.fileName)
+                    if (isFinishing || isDestroyed) return@launch
+                    res.onSuccess {
+                        latestStagingRelease = null
+                        refreshTopUpdateBanner()
+                        refreshActiveSheets()
+                        Toast.makeText(this@MainActivity, "Đã xóa bản thử nghiệm v${staging.versionName}", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            err.localizedMessage ?: "Không thể xóa bản thử nghiệm",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
     }
 
     // Kiểm tra cập nhật: bản Google Play dùng Play In-App Updates API, bản Direct dùng Cloudflare dl.vouy.io.vn
@@ -2423,6 +2722,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 )
             }.getOrNull()
 
+            if (isSuperAdminActive()) {
+                val stStatus = AppUpdateManager.fetchAdminStagingStatus(adminReleaseJwt).getOrNull()
+                if (stStatus != null) {
+                    latestPublicRelease = stStatus.publicLatest
+                    latestStagingRelease = stStatus.stagingLatest
+                    lastAdminStagingCheckMs = System.currentTimeMillis()
+                }
+            }
+
             if (isFinishing || isDestroyed) return@launch
 
             if (latest != null) {
@@ -2430,25 +2738,32 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 AppUpdateManager.notifyUpdateAvailableIfNew(this@MainActivity, latest)
                 if (forceManual) {
                     isUpdateBannerDismissedThisSession = false
-                    showTopUpdateBanner(latest)
+                    refreshTopUpdateBanner(forceShow = true)
                     showUpdateAvailableDialog(latest)
-                } else if (!isUpdateBannerDismissedThisSession) {
-                    // Tự động hiện thanh thông báo nhỏ gọn phía trên màn hình kèm nút Cập nhật
-                    showTopUpdateBanner(latest)
-                }
-            } else if (forceManual) {
-                val remoteRaw = runCatching { AppUpdateManager.fetchLatestRelease() }.getOrNull()
-                if (remoteRaw == null) {
-                    Toast.makeText(this@MainActivity, "Không thể kết nối dl.vouy.io.vn lúc này", Toast.LENGTH_LONG).show()
                 } else {
-                    hideTopUpdateBanner()
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Bạn đang dùng phiên bản mới nhất (v${AppUpdateManager.currentVersionName()})",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    refreshTopUpdateBanner(forceShow = false)
+                }
+            } else {
+                refreshTopUpdateBanner(forceShow = forceManual)
+                if (forceManual) {
+                    if (hasNewerStagingToTest() || hasCurrentStagingReadyToPromote()) {
+                        showAdminStagingDialog()
+                    } else {
+                        val remoteRaw = runCatching { AppUpdateManager.fetchLatestRelease() }.getOrNull()
+                        if (remoteRaw == null) {
+                            Toast.makeText(this@MainActivity, "Không thể kết nối dl.vouy.io.vn lúc này", Toast.LENGTH_LONG).show()
+                        } else {
+                            latestPublicRelease = remoteRaw
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Bạn đang dùng phiên bản mới nhất (v${AppUpdateManager.currentVersionName()})",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
                 }
             }
+            refreshActiveSheets()
         }
     }
 
@@ -2503,7 +2818,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         progressDialog.show()
 
         updateDownloadJob = lifecycleScope.launch {
-            val result = AppUpdateManager.downloadApk(this@MainActivity, info) { pct, doneBytes, totalBytes ->
+            val authToken = if (info.isStaging) adminReleaseJwt else ""
+            val result = AppUpdateManager.downloadApk(this@MainActivity, info, authToken = authToken) { pct, doneBytes, totalBytes ->
                 runOnUiThread {
                     if (!progressDialog.isShowing) return@runOnUiThread
                     if (pct >= 0) {
@@ -2525,19 +2841,27 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 launchApkInstaller(apkFile)
             }.onFailure { err ->
                 if (err is java.util.concurrent.CancellationException) return@onFailure
-                MaterialAlertDialogBuilder(themedDialogContext())
-                    .setTitle("Không thể tải bản cập nhật")
-                    .setMessage("${err.localizedMessage ?: "Lỗi kết nối mạng"}.\n\nBạn có muốn mở trang dl.vouy.io.vn trên trình duyệt để tải trực tiếp không?")
-                    .setPositiveButton("Mở dl.vouy.io.vn") { _, _ ->
-                        val fallbackUrl = if (VouySecurityPolicy.isTrustedUpdateApkUrl(info.downloadUrl)) {
-                            info.downloadUrl
-                        } else {
-                            AppUpdateManager.UPDATE_BASE_URL
+                val errBuilder = MaterialAlertDialogBuilder(themedDialogContext())
+                    .setTitle(if (info.isStaging) "Không thể tải bản thử nghiệm" else "Không thể tải bản cập nhật")
+                if (info.isStaging) {
+                    errBuilder
+                        .setMessage("${err.localizedMessage ?: "Lỗi kết nối mạng"}.\n\nVui lòng kiểm tra kết nối hoặc đăng nhập lại tài khoản Super Admin rồi thử lại.")
+                        .setPositiveButton("Thử lại") { _, _ -> startUpdateDownloadAndInstall(info) }
+                        .setNegativeButton("Đóng", null)
+                } else {
+                    errBuilder
+                        .setMessage("${err.localizedMessage ?: "Lỗi kết nối mạng"}.\n\nBạn có muốn mở trang dl.vouy.io.vn trên trình duyệt để tải trực tiếp không?")
+                        .setPositiveButton("Mở dl.vouy.io.vn") { _, _ ->
+                            val fallbackUrl = if (VouySecurityPolicy.isTrustedUpdateApkUrl(info.downloadUrl)) {
+                                info.downloadUrl
+                            } else {
+                                AppUpdateManager.UPDATE_BASE_URL
+                            }
+                            webViewClient.openCustomTab(Uri.parse(fallbackUrl))
                         }
-                        webViewClient.openCustomTab(Uri.parse(fallbackUrl))
-                    }
-                    .setNegativeButton("Đóng", null)
-                    .show()
+                        .setNegativeButton("Đóng", null)
+                }
+                errBuilder.show()
             }
         }
     }
@@ -3713,6 +4037,32 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     override fun onAuthStateChanged(loggedIn: Boolean, email: String, role: String) {
         runOnUiThread {
             isLoggedInWeb = loggedIn
+            currentWebRole = if (loggedIn) role.trim() else ""
+            if (!loggedIn || !currentWebRole.equals("super_admin", ignoreCase = true)) {
+                adminReleaseJwt = ""
+                latestStagingRelease = null
+                refreshTopUpdateBanner()
+                refreshActiveSheets()
+            } else if (adminReleaseJwt.isNotBlank()) {
+                checkAdminStagingChannel(forceManual = false)
+            }
+        }
+    }
+
+    override fun onAdminReleaseTokenSynced(token: String) {
+        runOnUiThread {
+            val clean = token.trim()
+            val changed = clean != adminReleaseJwt
+            adminReleaseJwt = if (isLoggedInWeb && currentWebRole.equals("super_admin", ignoreCase = true)) clean else ""
+            if (adminReleaseJwt.isNotBlank()) {
+                if (changed || latestStagingRelease == null) {
+                    checkAdminStagingChannel(forceManual = false)
+                }
+            } else {
+                latestStagingRelease = null
+                refreshTopUpdateBanner()
+            }
+            refreshActiveSheets()
         }
     }
 

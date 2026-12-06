@@ -956,6 +956,88 @@
                             app:tint="@color/vouy_light_ink_muted" />
                     </LinearLayout>
 
+                    <!-- 4.1b Kênh thử nghiệm & Công khai bản APK (CHỈ HIỆN VỚI SUPER ADMIN) -->
+                    <View
+                        android:id="@+id/divAdminStaging"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="62dp"
+                        android:background="@color/vouy_divider"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/rowAdminStaging"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="60dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="10dp"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/ivAdminStaging"
+                            android:layout_width="36dp"
+                            android:layout_height="36dp"
+                            android:background="@drawable/bg_icon_badge"
+                            android:contentDescription="Kênh thử nghiệm Admin"
+                            android:padding="8dp"
+                            android:src="@drawable/ic_shield"
+                            app:tint="@color/vouy_light_clay" />
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:layout_marginEnd="8dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tvAdminStagingTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Kênh thử nghiệm (Admin)"
+                                android:textColor="@color/vouy_light_ink"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/tvAdminStagingSub"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="1dp"
+                                android:text="Cài thử &amp; công khai phiên bản mới"
+                                android:textColor="@color/vouy_light_ink_muted"
+                                android:textSize="11.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tvAdminStagingBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_pill_soft"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="3dp"
+                            android:text="Admin"
+                            android:textColor="@color/vouy_light_clay"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <ImageView
+                            android:id="@+id/ivAdminStagingChevron"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="4dp"
+                            android:contentDescription="Quản lý bản thử nghiệm"
+                            android:src="@drawable/ic_chevron_right"
+                            app:tint="@color/vouy_light_ink_muted" />
+                    </LinearLayout>
+
                     <View
                         android:id="@+id/divApp1"
                         android:layout_width="match_parent"
