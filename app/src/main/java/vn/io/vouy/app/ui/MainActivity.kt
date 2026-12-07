@@ -101,6 +101,7 @@ import vn.io.vouy.app.download.DownloadRepository
 import vn.io.vouy.app.location.NativeLocationHelper
 import vn.io.vouy.app.media.AudioPlayerController
 import vn.io.vouy.app.media.PlaylistContinuityHelper
+import vn.io.vouy.app.media.ZenAudioSpectrum
 import vn.io.vouy.app.notifications.LunarReminderScheduler
 import vn.io.vouy.app.notifications.VouyFirebaseMessagingService
 import vn.io.vouy.app.security.VouySecurityPolicy
@@ -171,6 +172,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var canTrackBottomShowMenu: Boolean = false
     private var isSidebarOpenWeb: Boolean = false
     private var currentWebRouteMode: String = "home"
+    private var currentWebRouteHost: String = "vouy.io.vn"
+    private var isActivityResumed: Boolean = false
+    private var isFullPlayerShowing: Boolean = false
     private var lastToolAutoHideMs: Long = 0L
     private var lastSidebarHudState: Boolean? = null
     private var lastSidebarHudMs: Long = 0L
@@ -423,6 +427,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         binding.mainWebView.onResume()
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
         if (getSavedThemePreference() == THEME_SYSTEM) {
@@ -432,6 +437,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 syncThemeToWeb(THEME_SYSTEM, osDark)
             }
         }
+        syncZenVisualizerState()
         refreshActiveSheets()
         // Nếu người dùng bấm Back đóng Chrome Custom Tabs giữa chừng -> tắt loadingOverlay bên Web ngay
         val staleNonce = pendingAuthNonce
@@ -467,6 +473,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     override fun onPause() {
+        isActivityResumed = false
+        ZenAudioSpectrum.isAnalysisActive = false
+        binding.zenTopVisualizer.pauseAnimationImmediate()
         CookieManager.getInstance().flush()
         binding.mainWebView.onPause()
         super.onPause()
@@ -2086,12 +2095,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 card.strokeColor = dividerColor
             }
             listOf(
-                sb.divNotif1, sb.divNotif2, sb.divNotif3, sb.divNotif4,
+                sb.divAppearanceViz, sb.divNotif1, sb.divNotif2, sb.divNotif3, sb.divNotif4,
                 sb.divStorage1, sb.divStorage2, sb.divAdminStaging, sb.divApp1, sb.divApp2
             ).forEach { it.setBackgroundColor(dividerColor) }
 
             listOf(
-                sb.ivThemeIcon, sb.ivRemindLunar, sb.ivRemindChant, sb.ivPushRadio,
+                sb.ivThemeIcon, sb.ivVisualizerIcon, sb.ivRemindLunar, sb.ivRemindChant, sb.ivPushRadio,
                 sb.ivPushBlog, sb.ivTestNotif, sb.ivWifiOnly, sb.ivStorageFolder,
                 sb.ivStudioStorageFolder, sb.ivCheckUpdate, sb.ivAdminStaging, sb.ivPermissions, sb.ivPrivacy
             ).forEach { iv ->
@@ -2100,29 +2109,33 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
 
             listOf(
-                sb.tvThemeTitle, sb.tvRemindLunarTitle, sb.tvRemindChantTitle,
+                sb.tvThemeTitle, sb.tvVisualizerTitle, sb.tvRemindLunarTitle, sb.tvRemindChantTitle,
                 sb.tvPushRadioTitle, sb.tvPushBlogTitle, sb.tvTestNotifTitle,
                 sb.tvWifiOnlyTitle, sb.tvStorageFolderTitle, sb.tvStudioStorageTitle,
                 sb.tvCheckUpdateTitle, sb.tvAdminStagingTitle, sb.tvPermissionsTitle, sb.tvPrivacyTitle
             ).forEach { it.setTextColor(inkColor) }
 
             listOf(
-                sb.tvThemeSub, sb.tvRemindLunarSub, sb.tvRemindChantSub,
+                sb.tvThemeSub, sb.tvVisualizerSub, sb.tvVisualizerStyleLabel, sb.tvVisualizerAutoDimLabel,
+                sb.tvRemindLunarSub, sb.tvRemindChantSub,
                 sb.tvChantTimeLabel, sb.tvPushRadioSub, sb.tvPushBlogSub,
                 sb.tvTestNotifSub, sb.tvWifiOnlySub, sb.tvStorageFolderSub,
                 sb.tvStudioStorageSub, sb.tvCheckUpdateSub, sb.tvAdminStagingSub, sb.tvPermissionsSub, sb.tvPrivacySub
             ).forEach { it.setTextColor(mutedColor) }
 
             listOf(
-                sb.ivChantTimeChevron, sb.ivTestNotifChevron, sb.ivStorageChevron,
+                sb.ivVisualizerStyleChevron, sb.ivChantTimeChevron, sb.ivTestNotifChevron, sb.ivStorageChevron,
                 sb.ivStudioStorageChevron, sb.ivUpdateChevron, sb.ivAdminStagingChevron, sb.ivPermChevron, sb.ivPrivacyChevron
             ).forEach { it.imageTintList = ColorStateList.valueOf(mutedColor) }
 
             listOf(
+                sb.switchVisualizerEnabled, sb.switchVisualizerAutoDim,
                 sb.switchRemindLunar, sb.switchRemindChant,
                 sb.switchPushRadio, sb.switchPushBlog, sb.switchWifiOnly
             ).forEach { styleVouySwitch(it, isDark) }
 
+            sb.tvVisualizerStyleBadge.setTextColor(clayColor)
+            sb.tvVisualizerStyleBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
             sb.tvChantTimeBadge.setTextColor(clayColor)
             sb.tvChantTimeBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
 
@@ -2169,14 +2182,29 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val chMin = prefs.getInt("chant_minute", 30)
             val timeLabel = String.format(Locale.US, "%02d:%02d", chHour, chMin)
             val remindChant = prefs.getBoolean("remind_daily_chant", false)
+            val vizEnabled = ZenVisualizerConfig.isEnabled(this)
+            val vizAutoDim = ZenVisualizerConfig.isAutoDimEnabled(this)
+            val vizStyle = ZenVisualizerConfig.getStyle(this)
 
             isBindingState = true
+            sb.switchVisualizerEnabled.isChecked = vizEnabled
+            sb.switchVisualizerAutoDim.isChecked = vizAutoDim
             sb.switchRemindLunar.isChecked = prefs.getBoolean("remind_lunar", true)
             sb.switchRemindChant.isChecked = remindChant
             sb.switchPushRadio.isChecked = prefs.getBoolean("push_radio", true)
             sb.switchPushBlog.isChecked = prefs.getBoolean("push_blog", true)
             sb.switchWifiOnly.isChecked = repo.isWifiOnlyEnabled()
             isBindingState = false
+
+            sb.tvVisualizerSub.text = if (vizEnabled) {
+                "${vizStyle.numberedLabel()} • Đỉnh màn hình & Hoa Sen Full Player"
+            } else {
+                "Đang tắt hiệu ứng sóng âm Phật giáo"
+            }
+            sb.tvVisualizerStyleBadge.text = vizStyle.numberedLabel()
+            sb.rowVisualizerStyle.alpha = if (vizEnabled) 1.0f else 0.55f
+            sb.rowVisualizerAutoDim.alpha = if (vizEnabled) 1.0f else 0.55f
+            sb.switchVisualizerAutoDim.isEnabled = vizEnabled
 
             sb.tvSettingsVersion.text = "Phiên bản v$curVer • Hệ sinh thái Vô Úy"
             sb.tvRemindChantSub.text = if (remindChant) {
@@ -2302,6 +2330,32 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         sb.btnThemeDark.setOnClickListener {
             applyUserThemePreference(THEME_DARK, syncWeb = true)
+        }
+
+        // Hiệu ứng Music Visualizer Phật giáo (10 mẫu + Bật/Tắt + Tự mờ nhẹ)
+        sb.rowVisualizerEnabled.setOnClickListener { sb.switchVisualizerEnabled.toggle() }
+        sb.switchVisualizerEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            ZenVisualizerConfig.setEnabled(this, isChecked)
+            syncZenVisualizerState()
+            refreshSettingsUi()
+        }
+
+        sb.rowVisualizerStyle.setOnClickListener {
+            showVisualizerStylePickerDialog {
+                refreshSettingsUi()
+            }
+        }
+
+        sb.rowVisualizerAutoDim.setOnClickListener {
+            if (sb.switchVisualizerAutoDim.isEnabled) {
+                sb.switchVisualizerAutoDim.toggle()
+            }
+        }
+        sb.switchVisualizerAutoDim.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingState) return@setOnCheckedChangeListener
+            ZenVisualizerConfig.setAutoDimEnabled(this, isChecked)
+            syncZenVisualizerState()
         }
 
         // Các công tắc Thông báo & Nhắc tu học — tự động lưu ngay lập tức
@@ -3087,6 +3141,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
 
         fun updateFullUi(st: PlaybackUiState) {
+            fb.fullPlayerVisualizer.updateState(
+                enabled = ZenVisualizerConfig.isEnabled(this),
+                isPlaying = st.isPlaying,
+                isDark = isCurrentThemeDark
+            )
             fb.tvFullBadge.text = if (st.isOfflineSource) "PHÁP THOẠI • NGOẠI TUYẾN" else "RADIO VÔ ÚY • TRỰC TUYẾN"
             fb.tvFullTitle.text = st.title
             fb.tvFullCategory.text = st.categoryName.ifBlank { "Radio Vô Úy" }
@@ -3115,6 +3174,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
         }
 
+        isFullPlayerShowing = true
+        syncZenVisualizerState()
         updateFullUi(initialState)
         sheet.setContentView(fb.root)
 
@@ -3135,8 +3196,62 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 }
             }
         }
-        sheet.setOnDismissListener { sheetJob.cancel() }
+        sheet.setOnDismissListener {
+            sheetJob.cancel()
+            isFullPlayerShowing = false
+            syncZenVisualizerState()
+        }
         runCatching { sheet.show() }
+    }
+
+    private fun showVisualizerStylePickerDialog(onUpdated: () -> Unit = {}) {
+        if (isFinishing || isDestroyed) return
+        val styles = ZenVisualizerStyle.entries
+        val currentStyle = ZenVisualizerConfig.getStyle(this)
+        val currentIdx = styles.indexOf(currentStyle).coerceAtLeast(0)
+        val labels = styles.map { it.pickerLabel() }.toTypedArray()
+
+        MaterialAlertDialogBuilder(themedDialogContext())
+            .setTitle("Chọn Mẫu Sóng Âm Phật Giáo (10 Mẫu)")
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                val chosen = styles.getOrNull(which) ?: ZenVisualizerStyle.DEFAULT
+                ZenVisualizerConfig.setStyle(this, chosen)
+                if (!ZenVisualizerConfig.isEnabled(this)) {
+                    ZenVisualizerConfig.setEnabled(this, true)
+                }
+                syncZenVisualizerState()
+                onUpdated()
+                dialog.dismiss()
+                Toast.makeText(this, "Đã chọn mẫu: ${chosen.numberedLabel()}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun syncZenVisualizerState() {
+        val vizEnabled = ZenVisualizerConfig.isEnabled(this)
+        val isPlaying = audioController.state.value.isPlaying
+        val style = ZenVisualizerConfig.getStyle(this)
+        val autoDimEnabled = ZenVisualizerConfig.isAutoDimEnabled(this)
+
+        ZenAudioSpectrum.isAnalysisActive = isActivityResumed && vizEnabled && isPlaying
+
+        val shouldDim = ZenVisualizerConfig.shouldAutoDim(
+            autoDimEnabled = autoDimEnabled,
+            routeMode = currentWebRouteMode,
+            routeHost = currentWebRouteHost,
+            selectedNavId = binding.bottomNav.selectedItemId,
+            navBlogId = R.id.nav_blog,
+            isLibraryVisible = isLibraryVisible
+        )
+
+        binding.zenTopVisualizer.updateState(
+            enabled = isActivityResumed && vizEnabled && !isFullPlayerShowing,
+            isPlaying = isPlaying,
+            style = style,
+            isDark = isCurrentThemeDark,
+            isDimmed = shouldDim
+        )
     }
 
     private fun showSpeedDialog() {
@@ -3190,6 +3305,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         renderMiniPlayer(state)
                         downloadedAdapter.updatePlaybackHighlight(state.trackId, state.isPlaying)
                         pushAudioStateToWeb(state)
+                        syncZenVisualizerState()
                     }
                 }
             }
@@ -3357,6 +3473,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             imm?.hideSoftInputFromWindow(binding.libraryPanel.etSearchDownloads.windowToken, 0)
             binding.libraryPanel.etSearchDownloads.clearFocus()
         }
+        syncZenVisualizerState()
     }
 
     private fun setBottomMenuHidden(hidden: Boolean, showHud: Boolean, isToolAutoHide: Boolean = false) {
@@ -3495,6 +3612,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     // A6: Hàng đợi điều hướng đảm bảo bấm bất kỳ tab nào (kể cả Kinh Văn k.vouy.io.vn) không bao giờ bị nuốt
     private fun callWebNavigation(action: String, url: String, title: String) {
+        if (action == "home") {
+            currentWebRouteMode = "home"
+            currentWebRouteHost = "vouy.io.vn"
+            syncZenVisualizerState()
+        } else if (url.isNotBlank()) {
+            val parsedHost = runCatching { Uri.parse(url).host.orEmpty().lowercase() }.getOrDefault("")
+            if (parsedHost.isNotBlank()) {
+                currentWebRouteMode = "eco"
+                currentWebRouteHost = parsedHost
+                syncZenVisualizerState()
+            }
+        }
         if (!isBridgeReady) {
             pendingNavCommand = Triple(action, url, title)
             mainHandler.postDelayed({
@@ -3699,6 +3828,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         // 1. Khung chính, WebView, BottomNav, Nút đáy & HUD mờ giữa màn hình
         binding.rootContainer.setBackgroundColor(paperColor)
         binding.mainWebView.setBackgroundColor(paperColor)
+        syncZenVisualizerState()
         binding.bottomNavDivider.setBackgroundColor(dividerColor)
         binding.bottomNav.setBackgroundColor(surfaceColor)
         binding.btnExitStudioBar.backgroundTintList = ColorStateList.valueOf(clayColor)
@@ -3996,9 +4126,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     clean.contains("k.vouy.io.vn")
                 if (isHomeOrEco) {
                     currentWebRouteMode = if (clean == "home" || clean.startsWith("https://vouy.io.vn")) "home" else "eco"
+                    currentWebRouteHost = runCatching { Uri.parse(clean).host.orEmpty().lowercase() }.getOrDefault("").ifBlank { "vouy.io.vn" }
                     setBottomMenuHidden(hidden = false, showHud = false)
                 }
             }
+            syncZenVisualizerState()
         }
     }
 
@@ -4007,14 +4139,23 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         runOnUiThread {
             val prevMode = currentWebRouteMode
             currentWebRouteMode = mode
+            if (host.isNotBlank()) {
+                currentWebRouteHost = host.trim().lowercase()
+            } else if (mode == "home") {
+                currentWebRouteHost = "vouy.io.vn"
+            }
             if (mode == "tool") {
                 setBottomMenuHidden(hidden = true, showHud = true, isToolAutoHide = true)
+                syncZenVisualizerState()
                 return@runOnUiThread
             }
             if (prevMode == "tool" && (mode == "home" || mode == "eco")) {
                 setBottomMenuHidden(hidden = false, showHud = false)
             }
-            if (isLibraryVisible) return@runOnUiThread
+            if (isLibraryVisible) {
+                syncZenVisualizerState()
+                return@runOnUiThread
+            }
             val menuId = when {
                 mode == "home" -> R.id.nav_home
                 host == "radio.vouy.io.vn" -> R.id.nav_radio
@@ -4025,6 +4166,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             if (menuId != null) {
                 binding.bottomNav.menu.findItem(menuId)?.isChecked = true
             }
+            syncZenVisualizerState()
         }
     }
 

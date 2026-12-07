@@ -753,7 +753,7 @@
                     <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none transition-colors group-focus-within:text-clay">
                         <i class="fa-solid fa-shield-halved text-gray-400 group-focus-within:text-clay"></i>
                     </div>
-                    <input type="text" id="input-otp" maxlength="6"
+                    <input type="text" id="input-otp" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6"
                         class="w-full pl-11 pr-4 py-3 bg-paper border border-transparent group-focus-within:border-clay/30 rounded-2xl focus:outline-none focus:ring-2 focus:ring-clay/20 transition-colors text-ink font-bold tracking-[0.5em] text-center placeholder:tracking-normal placeholder-gray-400"
                         placeholder="Nhập 6 số OTP...">
                 </div>
@@ -861,7 +861,7 @@
 
             <!-- Nhóm Quản Trị (Chỉ hiện với Super Admin) -->
             <div id="admin-menu-block" class="hidden bg-clay/5 rounded-2xl p-2 border border-clay/15 transition-colors duration-300">
-                <h3 onclick="toggleMenu(this)" class="px-2.5 py-2 text-[11px] font-bold text-ink uppercase tracking-widest cursor-pointer flex justify-between items-center rounded-xl hover:bg-clay/10 transition-colors select-none group">
+                <h3 data-sidebar-accordion onclick="toggleMenu(this)" aria-expanded="false" class="px-2.5 py-2 text-[11px] font-bold text-ink uppercase tracking-widest cursor-pointer flex justify-between items-center rounded-xl hover:bg-clay/10 transition-colors select-none group">
                     <span class="flex items-center gap-2">
                         <i class="fa-solid fa-shield-halved text-clay text-xs"></i>
                         <span>PHÒNG QUẢN TRỊ</span>
@@ -909,13 +909,16 @@
             </div>
 
             <!-- Phím Tắt Nhanh (Sắp xếp theo luồng công việc) -->
-            <div class="bg-paper/75 rounded-2xl p-2.5 border border-clay/10">
-                <h4 class="text-[10px] font-bold text-ink/55 uppercase tracking-widest mb-2 px-1.5 flex items-center gap-1.5">
-                    <i class="fa-solid fa-bolt text-clay/80"></i>
-                    <span>PHÒNG HOẰNG PHÁP</span>
-                </h4>
+            <div class="bg-paper/75 rounded-2xl p-2 border border-clay/10 transition-colors duration-300">
+                <h3 data-sidebar-accordion onclick="toggleMenu(this)" aria-expanded="true" class="px-2.5 py-2 text-[11px] font-bold text-clay uppercase tracking-widest cursor-pointer flex justify-between items-center rounded-xl hover:bg-clay/10 transition-colors select-none group">
+                    <span class="flex items-center gap-2">
+                        <i class="fa-solid fa-bolt text-clay/80 text-xs"></i>
+                        <span>PHÒNG HOẰNG PHÁP</span>
+                    </span>
+                    <i class="fa-solid fa-chevron-down text-[10px] text-clay/70 transition-transform duration-300 group-hover:text-clay" style="transform: rotate(180deg);"></i>
+                </h3>
 
-                <div class="space-y-1.5">
+                <div class="space-y-1.5 pt-1.5">
                     <button data-page="vouy-studio.html" class="nav-btn w-full flex items-center gap-2.5 px-2.5 py-2 text-[11.5px] font-semibold tracking-wide rounded-xl bg-white border border-clay/10 hover:shadow-sm text-left group">
                         <span class="nav-icon-box w-7 h-7 rounded-lg flex items-center justify-center shrink-0">
                             <i class="fa-solid fa-podcast text-[12px]"></i>
@@ -974,8 +977,8 @@
             </div>
 
             <!-- Công Cụ Tiện Ích -->
-            <div class="bg-paper/50 rounded-2xl p-2 border border-clay/10">
-                <h3 onclick="toggleMenu(this)" class="px-2.5 py-2 text-[11px] font-bold text-ink/70 uppercase tracking-widest cursor-pointer flex justify-between items-center rounded-xl hover:bg-clay/5 hover:text-clay transition-colors select-none group">
+            <div class="bg-paper/50 rounded-2xl p-2 border border-clay/10 transition-colors duration-300">
+                <h3 data-sidebar-accordion onclick="toggleMenu(this)" aria-expanded="false" class="px-2.5 py-2 text-[11px] font-bold text-ink/70 uppercase tracking-widest cursor-pointer flex justify-between items-center rounded-xl hover:bg-clay/5 hover:text-clay transition-colors select-none group">
                     <span class="flex items-center gap-2">
                         <i class="fa-solid fa-toolbox text-clay/75 text-xs"></i>
                         <span>PHÒNG TIỆN ÍCH</span>
@@ -1547,7 +1550,7 @@
 					<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
 						<i class="fa-solid fa-shield-halved text-gray-400 group-focus-within:text-red-700 transition-colors"></i>
 					</div>
-					<input type="text" id="admin-otp-input" maxlength="6"
+					<input type="text" id="admin-otp-input" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6"
 						class="w-full pl-11 pr-4 py-3 bg-paper border border-transparent rounded-xl focus:outline-none focus:ring-2 focus:ring-red-700/20 transition-colors text-ink font-bold tracking-[0.5em] text-center placeholder:tracking-normal placeholder-gray-400"
 						placeholder="Nhập 6 số OTP...">
 				</div>
@@ -2459,17 +2462,36 @@
         });
         
         function toggleMenu(headerElement) {
+            if (!headerElement) return;
             const contentDiv = headerElement.nextElementSibling;
             const icon = headerElement.querySelector('i.fa-chevron-down');
+            if (!contentDiv) return;
 
-            if (contentDiv.classList.contains('hidden')) {
+            const willOpen = contentDiv.classList.contains('hidden');
+
+            // Khi mở một phòng bất kỳ -> tự động thu gọn tất cả các phòng còn lại trong Sidebar
+            if (willOpen) {
+                document.querySelectorAll('#sidebar [data-sidebar-accordion]').forEach((otherHeader) => {
+                    if (otherHeader === headerElement) return;
+                    const otherContent = otherHeader.nextElementSibling;
+                    const otherIcon = otherHeader.querySelector('i.fa-chevron-down');
+                    if (otherContent) otherContent.classList.add('hidden');
+                    if (otherIcon) otherIcon.style.transform = 'rotate(0deg)';
+                    otherHeader.classList.remove('text-clay');
+                    otherHeader.setAttribute('aria-expanded', 'false');
+                });
+            }
+
+            if (willOpen) {
                 contentDiv.classList.remove('hidden');
                 if (icon) icon.style.transform = 'rotate(180deg)';
                 headerElement.classList.add('text-clay');
+                headerElement.setAttribute('aria-expanded', 'true');
             } else {
                 contentDiv.classList.add('hidden');
                 if (icon) icon.style.transform = 'rotate(0deg)';
                 headerElement.classList.remove('text-clay');
+                headerElement.setAttribute('aria-expanded', 'false');
             }
         }
             
@@ -4015,22 +4037,32 @@
                     }
                 });
 
+                // Chỉ tự tải lại trang khi ĐÃ có Service Worker trước đó VÀ người dùng chủ động bấm nút "Cập nhật"
+                // Tránh tự động F5 gây giật/ẩn rồi hiện lại popup trong lần truy cập đầu tiên khi sw.js gọi clients.claim()
+                const hadControllerOnLoad = Boolean(navigator.serviceWorker.controller);
+                let userRequestedReload = false;
                 let refreshing = false;
                 navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    if (!hadControllerOnLoad || !userRequestedReload) return;
                     if (!refreshing) {
                         refreshing = true;
                         window.location.reload();
                     }
                 });
-            }
 
-            reloadBtn?.addEventListener('click', () => {
-                if (waitingWorker) {
-                    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-                } else {
+                reloadBtn?.addEventListener('click', () => {
+                    if (waitingWorker) {
+                        userRequestedReload = true;
+                        waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+                    } else {
+                        window.location.reload();
+                    }
+                });
+            } else {
+                reloadBtn?.addEventListener('click', () => {
                     window.location.reload();
-                }
-            });
+                });
+            }
 
             // 2. Xử lý nút Cài Đặt cho Android / Desktop (Chrome, Edge)
             window.addEventListener('beforeinstallprompt', (e) => {

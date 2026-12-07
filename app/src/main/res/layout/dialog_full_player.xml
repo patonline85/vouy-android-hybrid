@@ -53,27 +53,42 @@
             app:tint="@color/vouy_light_ink_muted" />
     </LinearLayout>
 
-    <!-- Logo Hoa Sen Vô Úy -->
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/cardFullArtwork"
-        android:layout_width="96dp"
-        android:layout_height="96dp"
+    <!-- Logo Hoa Sen Vô Úy lồng trong Vòng Hào Quang sóng âm Phật giáo đồng bộ -->
+    <FrameLayout
+        android:id="@+id/fullPlayerArtworkContainer"
+        android:layout_width="164dp"
+        android:layout_height="164dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="16dp"
-        app:cardBackgroundColor="@color/vouy_light_paper"
-        app:cardCornerRadius="26dp"
-        app:cardElevation="0dp"
-        app:strokeColor="@color/vouy_divider"
-        app:strokeWidth="1dp">
+        android:layout_marginTop="6dp">
 
-        <ImageView
-            android:id="@+id/ivFullLotus"
-            android:layout_width="68dp"
-            android:layout_height="68dp"
+        <vn.io.vouy.app.ui.FullPlayerLotusVisualizerView
+            android:id="@+id/fullPlayerVisualizer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="no" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardFullArtwork"
+            android:layout_width="92dp"
+            android:layout_height="92dp"
             android:layout_gravity="center"
-            android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_vouy_logo" />
-    </com.google.android.material.card.MaterialCardView>
+            app:cardBackgroundColor="@color/vouy_light_paper"
+            app:cardCornerRadius="46dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/vouy_divider"
+            app:strokeWidth="1dp">
+
+            <ImageView
+                android:id="@+id/ivFullLotus"
+                android:layout_width="62dp"
+                android:layout_height="62dp"
+                android:layout_gravity="center"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/ic_vouy_logo" />
+        </com.google.android.material.card.MaterialCardView>
+    </FrameLayout>
 
     <!-- Tên bài Pháp Thoại & Chuyên mục -->
     <TextView

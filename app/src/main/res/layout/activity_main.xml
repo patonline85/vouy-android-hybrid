@@ -170,6 +170,18 @@
             android:layout_height="match_parent"
             android:visibility="gone" />
 
+        <!-- Hiệu ứng Music Visualizer Phật giáo thả mềm từ đỉnh (100% xuyên chạm, đồng bộ Media3 ExoPlayer) -->
+        <vn.io.vouy.app.ui.ZenTopVisualizerView
+            android:id="@+id/zenTopVisualizer"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_gravity="top"
+            android:clickable="false"
+            android:elevation="6dp"
+            android:focusable="false"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
         <!-- Nút gọn sát mép đáy màn hình khi ẩn thanh menu Android (chạm hoặc vuốt lên để hiện lại) -->
         <LinearLayout
             android:id="@+id/btnExitStudioBar"

@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Biểu tượng sóng âm Liên Hoa thanh thoát cho Cài đặt Vô Úy -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M3,12 L3,12 M7,8.5 L7,15.5 M12,4.5 L12,19.5 M17,8.5 L17,15.5 M21,12 L21,12"
+        android:strokeWidth="2.2"
+        android:strokeColor="#8C4A4A"
+        android:strokeLineCap="round" />
+</vector>
