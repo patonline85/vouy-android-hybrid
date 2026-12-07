@@ -306,60 +306,103 @@ class ZenTopVisualizerView @JvmOverloads constructor(
     }
 
     private fun withAlpha(color: Int, alphaFraction: Float): Int {
-        val a = (alphaFraction.coerceIn(0f, 1f) * 255f).toInt()
+        val safe = if (alphaFraction.isFinite()) alphaFraction.coerceIn(0f, 1f) else 0f
+        val a = (safe * 255f).toInt()
         return Color.argb(a, Color.red(color), Color.green(color), Color.blue(color))
     }
+
+    private fun safeRadius(r: Float): Float = if (r.isFinite() && r > 1f) r else 1f
+
+    private fun safeLen(v: Float, minVal: Float = 1f): Float =
+        if (v.isFinite() && v > minVal) v else minVal
 
     // ==================== MẪU 1 (MẶC ĐỊNH): LIÊN HOA TỎA SÁNG ====================
     private fun drawLotusCrown(canvas: Canvas, w: Float, h: Float, alpha: Float) {
         val cx = w * 0.5f
-        val centerGap = dp(16f)
-        val edgePad = dp(12f)
+        val centerGap = dp(20f)
+        val edgePad = dp(6f)
 
-        // 2 dải tơ sóng mềm ôm nhẹ theo mép trên sang hai bên
+        // 2 tầng dải tơ sóng mềm tỏa rộng từ đóa sen trung tâm ra gần hết 2 bên màn hình
         for (side in intArrayOf(-1, 1)) {
+            val span = max(dp(28f), cx - centerGap - edgePad)
+            val steps = 26
+
+            // Tầng sợi phụ mảnh ánh đỏ đất tạo chiều sâu hào quang lan tỏa
             path.reset()
-            val steps = 22
-            val span = max(dp(20f), cx - centerGap - edgePad)
             for (s in 0..steps) {
                 val r = s.toFloat() / steps.toFloat()
                 val x = cx + side * (centerGap + r * span)
-                val bVal = smoothed[(r * (smoothed.size - 1) * 0.65f).toInt().coerceIn(0, smoothed.lastIndex)]
-                val fade = sin((1f - r) * (PI * 0.5).toFloat())
-                val y = dp(2.2f) + (dp(2.5f) + bVal * h * 0.34f) * fade * (0.65f + 0.35f * sin(elapsedSec * 2.2f - r * 5f))
-                if (s == 0) path.moveTo(x, dp(1.8f)) else path.lineTo(x, y)
+                val bVal = smoothed[(r * (smoothed.size - 1) * 0.72f).toInt().coerceIn(0, smoothed.lastIndex)]
+                val fade = safeSineArch((1f - r) * 0.5f, 0.7f)
+                val y = dp(3.5f) + (dp(4.2f) + bVal * h * 0.36f) * fade * (0.62f + 0.38f * cos(elapsedSec * 1.85f - r * 4.2f))
+                if (s == 0) path.moveTo(x, dp(3f)) else path.lineTo(x, y)
             }
             strokePaint.shader = LinearGradient(
                 cx, 0f, cx + side * cx, 0f,
-                intArrayOf(withAlpha(goldColor, 0.78f * alpha), withAlpha(accentColor, 0.42f * alpha), withAlpha(accentColor, 0f)),
-                floatArrayOf(0f, 0.58f, 1f),
+                intArrayOf(withAlpha(accentColor, 0.48f * alpha), withAlpha(goldColor, 0.32f * alpha), withAlpha(accentColor, 0f)),
+                floatArrayOf(0f, 0.65f, 1f),
                 Shader.TileMode.CLAMP
             )
-            strokePaint.strokeWidth = dp(1.35f)
+            strokePaint.strokeWidth = dp(1.0f)
+            canvas.drawPath(path, strokePaint)
+            strokePaint.shader = null
+
+            // Tầng sợi chính ánh vàng kim chuyển sang đỏ trầm lan rộng sang hai bên
+            path.reset()
+            for (s in 0..steps) {
+                val r = s.toFloat() / steps.toFloat()
+                val x = cx + side * (centerGap + r * span)
+                val bVal = smoothed[(r * (smoothed.size - 1) * 0.68f).toInt().coerceIn(0, smoothed.lastIndex)]
+                val fade = safeSineArch((1f - r) * 0.5f, 0.65f)
+                val y = dp(2.2f) + (dp(3.4f) + bVal * h * 0.40f) * fade * (0.66f + 0.34f * sin(elapsedSec * 2.25f - r * 4.8f))
+                if (s == 0) path.moveTo(x, dp(2f)) else path.lineTo(x, y)
+
+                // Điểm xuyết 3 hạt ánh kim dịu dọc cánh sóng mỗi bên
+                if (s == 7 || s == 14 || s == 20) {
+                    val sparkA = (0.35f + bVal * 0.55f) * (1f - r * 0.55f) * alpha
+                    fillPaint.color = withAlpha(goldColor, sparkA)
+                    canvas.drawCircle(x, y, dp(1.15f + bVal * 0.8f), fillPaint)
+                }
+            }
+            strokePaint.shader = LinearGradient(
+                cx, 0f, cx + side * cx, 0f,
+                intArrayOf(withAlpha(goldColor, 0.86f * alpha), withAlpha(accentColor, 0.52f * alpha), withAlpha(accentColor, 0f)),
+                floatArrayOf(0f, 0.66f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            strokePaint.strokeWidth = dp(1.5f)
             canvas.drawPath(path, strokePaint)
             strokePaint.shader = null
         }
 
-        // Quầng sáng ấm phía sau đài sen
-        val auraR = max(dp(18f), h * (0.82f + masterLevel * 0.42f))
+        // Quầng hào quang ấm rộng rãi tỏa đều sang 2 bên phía sau đóa sen
+        val auraR = safeRadius(max(h * (1.12f + masterLevel * 0.48f), dp(58f)))
+        canvas.save()
+        canvas.translate(cx, 0f)
+        canvas.scale(1.48f, 1f)
         fillPaint.shader = RadialGradient(
-            cx, 0f, auraR,
-            intArrayOf(withAlpha(goldColor, 0.40f * alpha), withAlpha(accentColor, 0.16f * alpha), withAlpha(accentColor, 0f)),
-            floatArrayOf(0f, 0.55f, 1f),
+            0f, 0f, auraR,
+            intArrayOf(
+                withAlpha(goldColor, (0.42f + masterLevel * 0.14f) * alpha),
+                withAlpha(accentColor, 0.19f * alpha),
+                withAlpha(accentColor, 0f)
+            ),
+            floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP
         )
-        canvas.drawCircle(cx, 0f, auraR, fillPaint)
+        canvas.drawCircle(0f, 0f, auraR, fillPaint)
         fillPaint.shader = null
+        canvas.restore()
 
-        // 7 cánh sen rủ tinh xảo nở khép uyển chuyển theo nhịp âm thanh
-        val petalCount = 7
-        val petalSpread = dp(6.4f)
-        for (i in 0 until petalCount) {
-            val ratio = i.toFloat() / (petalCount - 1).toFloat()
-            val angDeg = (ratio - 0.5f) * 140f
-            val sym = 1f - abs(ratio - 0.5f) * 1.08f
+        // Tầng 1 (Cánh ngoài): 9 cánh sen lớn xòe rộng sang 2 bên (-80° .. +80°)
+        val outerCount = 9
+        val outerSpread = dp(8.2f)
+        for (i in 0 until outerCount) {
+            val ratio = i.toFloat() / (outerCount - 1).toFloat()
+            val angDeg = (ratio - 0.5f) * 160f
+            val sym = 1f - abs(ratio - 0.5f) * 0.64f
             val valBand = smoothed[(ratio * (smoothed.size - 1)).toInt().coerceIn(0, smoothed.lastIndex)]
-            val len = (h * 0.44f + valBand * h * 0.48f) * sym
+            val len = safeLen((h * 0.50f + valBand * h * 0.46f) * sym, dp(8f))
 
             canvas.save()
             canvas.translate(cx, 0f)
@@ -367,29 +410,61 @@ class ZenTopVisualizerView @JvmOverloads constructor(
 
             path.reset()
             path.moveTo(0f, 0f)
-            path.cubicTo(petalSpread, len * 0.38f, petalSpread * 0.78f, len * 0.78f, 0f, len)
-            path.cubicTo(-petalSpread * 0.78f, len * 0.78f, -petalSpread, len * 0.38f, 0f, 0f)
+            path.cubicTo(outerSpread, len * 0.36f, outerSpread * 0.80f, len * 0.78f, 0f, len)
+            path.cubicTo(-outerSpread * 0.80f, len * 0.78f, -outerSpread, len * 0.36f, 0f, 0f)
             path.close()
 
-            fillPaint.color = withAlpha(accentColor, (0.28f + valBand * 0.44f) * alpha)
+            fillPaint.color = withAlpha(accentColor, (0.28f + valBand * 0.42f) * alpha)
             canvas.drawPath(path, fillPaint)
 
-            strokePaint.color = withAlpha(goldColor, (0.38f + valBand * 0.46f) * alpha)
+            strokePaint.color = withAlpha(goldColor, (0.42f + valBand * 0.46f) * alpha)
+            strokePaint.strokeWidth = dp(0.95f)
+            canvas.drawPath(path, strokePaint)
+            canvas.restore()
+        }
+
+        // Tầng 2 (Cánh trong): 5 cánh nổi khối sáng ấm lồng giữa tạo chiều sâu đóa sen
+        val innerCount = 5
+        val innerSpread = dp(6.4f)
+        for (i in 0 until innerCount) {
+            val ratio = i.toFloat() / (innerCount - 1).toFloat()
+            val angDeg = (ratio - 0.5f) * 96f
+            val sym = 1f - abs(ratio - 0.5f) * 0.45f
+            val valBand = smoothed[((0.2f + ratio * 0.6f) * (smoothed.size - 1)).toInt().coerceIn(0, smoothed.lastIndex)]
+            val len = safeLen((h * 0.36f + valBand * h * 0.38f) * sym, dp(6f))
+
+            canvas.save()
+            canvas.translate(cx, 0f)
+            canvas.rotate(angDeg)
+
+            path.reset()
+            path.moveTo(0f, 0f)
+            path.cubicTo(innerSpread, len * 0.38f, innerSpread * 0.76f, len * 0.78f, 0f, len)
+            path.cubicTo(-innerSpread * 0.76f, len * 0.78f, -innerSpread, len * 0.38f, 0f, 0f)
+            path.close()
+
+            fillPaint.color = withAlpha(goldColor, (0.22f + valBand * 0.34f) * alpha)
+            canvas.drawPath(path, fillPaint)
+
+            strokePaint.color = withAlpha(goldColor, (0.50f + valBand * 0.42f) * alpha)
             strokePaint.strokeWidth = dp(0.85f)
             canvas.drawPath(path, strokePaint)
             canvas.restore()
         }
 
-        // Búp nhụy vàng kim trung tâm
-        val jLen = h * (0.28f + masterLevel * 0.26f)
-        val jW = dp(4.4f)
+        // Búp nhụy vàng kim trung tâm nổi bật + điểm sáng ngọc
+        val jLen = safeLen(h * (0.34f + masterLevel * 0.28f), dp(8f))
+        val jW = dp(5.6f)
         path.reset()
         path.moveTo(cx, 0f)
-        path.cubicTo(cx + jW, jLen * 0.45f, cx + jW * 0.72f, jLen * 0.85f, cx, jLen)
-        path.cubicTo(cx - jW * 0.72f, jLen * 0.85f, cx - jW, jLen * 0.45f, cx, 0f)
+        path.cubicTo(cx + jW, jLen * 0.44f, cx + jW * 0.74f, jLen * 0.84f, cx, jLen)
+        path.cubicTo(cx - jW * 0.74f, jLen * 0.84f, cx - jW, jLen * 0.44f, cx, 0f)
         path.close()
-        fillPaint.color = withAlpha(goldColor, (0.72f + masterLevel * 0.26f) * alpha)
+        fillPaint.color = withAlpha(goldColor, (0.76f + masterLevel * 0.22f) * alpha)
         canvas.drawPath(path, fillPaint)
+
+        fillPaint.color = withAlpha(moonColor, (0.55f + masterLevel * 0.42f) * alpha)
+        canvas.drawCircle(cx, jLen * 0.76f, dp(1.45f + masterLevel * 0.85f), fillPaint)
     }
 
     // ==================== MẪU 2: MƯA HOA MẠN ĐÀ LA ====================
@@ -606,7 +681,7 @@ class ZenTopVisualizerView @JvmOverloads constructor(
         for (i in 0 until beads) {
             val r = i.toFloat() / (beads - 1).toFloat()
             val x = marginX + r * span
-            val archMain = sin(r * PI.toFloat()).pow(1.1f)
+            val archMain = safeSineArch(r, 1.1f)
             val tripleDip = 0.65f + 0.35f * abs(sin(r * PI.toFloat() * 3f))
             val v = smoothed[(r * (smoothed.size - 1)).toInt().coerceIn(0, smoothed.lastIndex)]
             val y = dp(3.5f) + archMain * tripleDip * (h * 0.38f + v * h * 0.42f)
@@ -628,7 +703,7 @@ class ZenTopVisualizerView @JvmOverloads constructor(
             val v = malaVal[i]
             val glow = malaGlow[i]
             if (i == centerIdx) {
-                val haloR = dp(5.5f + masterLevel * 6.5f)
+                val haloR = safeRadius(dp(5.5f + masterLevel * 6.5f))
                 fillPaint.shader = RadialGradient(
                     px, py, haloR,
                     withAlpha(goldColor, 0.65f * alpha),
@@ -722,13 +797,14 @@ class ZenTopVisualizerView @JvmOverloads constructor(
         }
 
         // Hào quang sau bánh xe
+        val wheelHaloR = safeRadius(wheelR * 1.45f)
         fillPaint.shader = RadialGradient(
-            cx, 0f, wheelR * 1.45f,
+            cx, 0f, wheelHaloR,
             withAlpha(goldColor, (0.28f + masterLevel * 0.25f) * alpha),
             withAlpha(goldColor, 0f),
             Shader.TileMode.CLAMP
         )
-        canvas.drawCircle(cx, 0f, wheelR * 1.45f, fillPaint)
+        canvas.drawCircle(cx, 0f, wheelHaloR, fillPaint)
         fillPaint.shader = null
 
         canvas.save()
@@ -762,8 +838,8 @@ class ZenTopVisualizerView @JvmOverloads constructor(
     // ==================== MẪU 9: ÁNH TRĂNG ĐÊM THIỀN ====================
     private fun drawZenMoon(canvas: Canvas, w: Float, h: Float, alpha: Float) {
         val cx = w * 0.5f
-        val moonR = min(h * 0.55f, dp(22f))
-        val haloR = moonR * (1.8f + masterLevel * 1.05f)
+        val moonR = safeRadius(min(h * 0.52f, dp(23f)))
+        val haloR = safeRadius(moonR * (1.8f + masterLevel * 1.05f))
 
         fillPaint.shader = RadialGradient(
             cx, 0f, haloR,
@@ -821,9 +897,9 @@ class ZenTopVisualizerView @JvmOverloads constructor(
             val symIdx = (abs(r - 0.5f) * 2f * (smoothed.size - 1)).toInt().coerceIn(0, smoothed.lastIndex)
             val v = smoothed[symIdx]
             val pk = peaks[symIdx]
-            val arch = 0.24f + 0.76f * sin(r * PI.toFloat()).pow(0.85f)
-            val len = dp(2.5f) + v * (h - dp(7f)) * arch
-            val pkY = dp(3.5f) + pk * (h - dp(7f)) * arch
+            val arch = 0.24f + 0.76f * safeSineArch(r, 0.85f)
+            val len = safeLen(dp(2.5f) + v * (h - dp(7f)) * arch, dp(2.5f))
+            val pkY = safeLen(dp(3.5f) + pk * (h - dp(7f)) * arch, dp(3.5f))
             val x = marginX + i * step
 
             strokePaint.shader = LinearGradient(
@@ -840,6 +916,18 @@ class ZenTopVisualizerView @JvmOverloads constructor(
                 fillPaint.color = withAlpha(goldColor, min(0.95f, pk + 0.2f) * alpha)
                 canvas.drawCircle(x, max(len + dp(1.5f), pkY), dp(1.25f), fillPaint)
             }
+        }
+    }
+
+    companion object {
+        /**
+         * Tính vòm sin(r * PI)^exponent an toàn tuyệt đối (tránh NaN khi r = 1f khiến sin(PI.toFloat()) = -8.7e-8f).
+         */
+        internal fun safeSineArch(r: Float, exponent: Float): Float {
+            val clampedR = if (r.isFinite()) r.coerceIn(0f, 1f) else 0f
+            val base = sin(clampedR * PI.toFloat()).coerceIn(0f, 1f)
+            val result = base.pow(exponent)
+            return if (result.isFinite()) result.coerceIn(0f, 1f) else 0f
         }
     }
 }

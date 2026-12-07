@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.io.vouy.app.media.ZenAudioSpectrum
+import vn.io.vouy.app.ui.ZenTopVisualizerView
 import vn.io.vouy.app.ui.ZenVisualizerConfig
 import vn.io.vouy.app.ui.ZenVisualizerStyle
 import kotlin.math.PI
@@ -179,6 +180,23 @@ class ZenVisualizerTest {
         assertTrue(master in 0f..1f)
         for (v in out) {
             assertTrue(v in 0f..1f)
+        }
+    }
+
+    @Test
+    fun safeSineArchNeverProducesNaNAtBoundaryEndpoints() {
+        val exponents = floatArrayOf(0.65f, 0.7f, 0.85f, 1.1f)
+        val inputs = floatArrayOf(-0.5f, 0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, Float.NaN, Float.POSITIVE_INFINITY)
+        for (exp in exponents) {
+            for (r in inputs) {
+                val res = ZenTopVisualizerView.safeSineArch(r, exp)
+                assertFalse("safeSineArch($r, $exp) must never be NaN", res.isNaN())
+                assertFalse("safeSineArch($r, $exp) must never be Infinite", res.isInfinite())
+                assertTrue("safeSineArch($r, $exp) must be in [0..1]", res in 0f..1f)
+            }
+            // Kiểm chứng đặc biệt tại r = 1.0f (từng gây lỗi NaN trên mẫu 10 Sóng Tơ) và đỉnh giữa r = 0.5f
+            assertEquals(0f, ZenTopVisualizerView.safeSineArch(1.0f, exp), 0.0001f)
+            assertEquals(1f, ZenTopVisualizerView.safeSineArch(0.5f, exp), 0.0001f)
         }
     }
 }
