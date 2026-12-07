@@ -15,7 +15,9 @@ import android.view.View
 import vn.io.vouy.app.media.ZenAudioSpectrum
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -317,154 +319,189 @@ class ZenTopVisualizerView @JvmOverloads constructor(
         if (v.isFinite() && v > minVal) v else minVal
 
     // ==================== MẪU 1 (MẶC ĐỊNH): LIÊN HOA TỎA SÁNG ====================
+    // Dáng sen xòe ngang thanh thoát chuẩn tỷ lệ logo Hoa Sen Vô Úy (thấp gọn ~34dp, tỏa rộng sang 2 bên trái/phải)
     private fun drawLotusCrown(canvas: Canvas, w: Float, h: Float, alpha: Float) {
         val cx = w * 0.5f
-        val centerGap = dp(20f)
+
+        // Bán kính elip tỏa ngang rộng (Rx ~ 78..108dp mỗi bên -> tổng bề ngang 156..216dp), chiều cao giữ gọn tinh tế (Ry <= 34dp)
+        val baseRx = min(w * 0.29f, dp(108f))
+        val baseRy = min(h * 0.84f, dp(33f))
+        val lotusRx = safeLen(baseRx * (0.78f + masterLevel * 0.24f), dp(44f))
+        val lotusRy = safeLen(baseRy * (0.64f + masterLevel * 0.36f), dp(14f))
+
+        // 1. Dải tơ sóng mảnh nối tiếp từ đầu cánh sen ngoài lan nhẹ ra sát 2 mép trái/phải màn hình
+        val threadStart = lotusRx * 0.72f
         val edgePad = dp(6f)
+        if (cx - threadStart - edgePad > dp(10f)) {
+            val threadSpan = cx - threadStart - edgePad
+            val steps = 20
+            for (side in intArrayOf(-1, 1)) {
+                path.reset()
+                for (s in 0..steps) {
+                    val r = s.toFloat() / steps.toFloat()
+                    val x = cx + side * (threadStart + r * threadSpan)
+                    val bVal = smoothed[(r * (smoothed.size - 1) * 0.75f).toInt().coerceIn(0, smoothed.lastIndex)]
+                    val fade = safeSineArch((1f - r) * 0.5f, 0.7f)
+                    val y = dp(2.2f) + (dp(2.2f) + bVal * h * 0.26f) * fade * (0.65f + 0.35f * sin(elapsedSec * 2.2f - r * 4.5f))
+                    if (s == 0) path.moveTo(x, dp(2.2f)) else path.lineTo(x, y)
 
-        // 2 tầng dải tơ sóng mềm tỏa rộng từ đóa sen trung tâm ra gần hết 2 bên màn hình
-        for (side in intArrayOf(-1, 1)) {
-            val span = max(dp(28f), cx - centerGap - edgePad)
-            val steps = 26
-
-            // Tầng sợi phụ mảnh ánh đỏ đất tạo chiều sâu hào quang lan tỏa
-            path.reset()
-            for (s in 0..steps) {
-                val r = s.toFloat() / steps.toFloat()
-                val x = cx + side * (centerGap + r * span)
-                val bVal = smoothed[(r * (smoothed.size - 1) * 0.72f).toInt().coerceIn(0, smoothed.lastIndex)]
-                val fade = safeSineArch((1f - r) * 0.5f, 0.7f)
-                val y = dp(3.5f) + (dp(4.2f) + bVal * h * 0.36f) * fade * (0.62f + 0.38f * cos(elapsedSec * 1.85f - r * 4.2f))
-                if (s == 0) path.moveTo(x, dp(3f)) else path.lineTo(x, y)
-            }
-            strokePaint.shader = LinearGradient(
-                cx, 0f, cx + side * cx, 0f,
-                intArrayOf(withAlpha(accentColor, 0.48f * alpha), withAlpha(goldColor, 0.32f * alpha), withAlpha(accentColor, 0f)),
-                floatArrayOf(0f, 0.65f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            strokePaint.strokeWidth = dp(1.0f)
-            canvas.drawPath(path, strokePaint)
-            strokePaint.shader = null
-
-            // Tầng sợi chính ánh vàng kim chuyển sang đỏ trầm lan rộng sang hai bên
-            path.reset()
-            for (s in 0..steps) {
-                val r = s.toFloat() / steps.toFloat()
-                val x = cx + side * (centerGap + r * span)
-                val bVal = smoothed[(r * (smoothed.size - 1) * 0.68f).toInt().coerceIn(0, smoothed.lastIndex)]
-                val fade = safeSineArch((1f - r) * 0.5f, 0.65f)
-                val y = dp(2.2f) + (dp(3.4f) + bVal * h * 0.40f) * fade * (0.66f + 0.34f * sin(elapsedSec * 2.25f - r * 4.8f))
-                if (s == 0) path.moveTo(x, dp(2f)) else path.lineTo(x, y)
-
-                // Điểm xuyết 3 hạt ánh kim dịu dọc cánh sóng mỗi bên
-                if (s == 7 || s == 14 || s == 20) {
-                    val sparkA = (0.35f + bVal * 0.55f) * (1f - r * 0.55f) * alpha
-                    fillPaint.color = withAlpha(goldColor, sparkA)
-                    canvas.drawCircle(x, y, dp(1.15f + bVal * 0.8f), fillPaint)
+                    if (s == 6 || s == 13) {
+                        val sparkA = (0.32f + bVal * 0.52f) * (1f - r * 0.6f) * alpha
+                        fillPaint.color = withAlpha(goldColor, sparkA)
+                        canvas.drawCircle(x, y, dp(1.05f + bVal * 0.65f), fillPaint)
+                    }
                 }
+                strokePaint.shader = LinearGradient(
+                    cx + side * threadStart, 0f, cx + side * cx, 0f,
+                    intArrayOf(withAlpha(goldColor, 0.76f * alpha), withAlpha(accentColor, 0.42f * alpha), withAlpha(accentColor, 0f)),
+                    floatArrayOf(0f, 0.58f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                strokePaint.strokeWidth = dp(1.25f)
+                canvas.drawPath(path, strokePaint)
+                strokePaint.shader = null
             }
-            strokePaint.shader = LinearGradient(
-                cx, 0f, cx + side * cx, 0f,
-                intArrayOf(withAlpha(goldColor, 0.86f * alpha), withAlpha(accentColor, 0.52f * alpha), withAlpha(accentColor, 0f)),
-                floatArrayOf(0f, 0.66f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            strokePaint.strokeWidth = dp(1.5f)
-            canvas.drawPath(path, strokePaint)
-            strokePaint.shader = null
         }
 
-        // Quầng hào quang ấm rộng rãi tỏa đều sang 2 bên phía sau đóa sen
-        val auraR = safeRadius(max(h * (1.12f + masterLevel * 0.48f), dp(58f)))
+        // 2. Quầng hào quang elip rộng dẹt dịu ấm ôm phía sau toàn bộ đóa sen
+        val auraRy = safeRadius(h * (0.85f + masterLevel * 0.25f))
+        val auraScaleX = (lotusRx * 1.24f / auraRy).coerceIn(1.5f, 4.2f)
         canvas.save()
         canvas.translate(cx, 0f)
-        canvas.scale(1.48f, 1f)
+        canvas.scale(auraScaleX, 1f)
         fillPaint.shader = RadialGradient(
-            0f, 0f, auraR,
+            0f, 0f, auraRy,
             intArrayOf(
-                withAlpha(goldColor, (0.42f + masterLevel * 0.14f) * alpha),
-                withAlpha(accentColor, 0.19f * alpha),
+                withAlpha(goldColor, (0.34f + masterLevel * 0.14f) * alpha),
+                withAlpha(accentColor, 0.16f * alpha),
                 withAlpha(accentColor, 0f)
             ),
-            floatArrayOf(0f, 0.56f, 1f),
+            floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
-        canvas.drawCircle(0f, 0f, auraR, fillPaint)
+        canvas.drawCircle(0f, 0f, auraRy, fillPaint)
         fillPaint.shader = null
         canvas.restore()
 
-        // Tầng 1 (Cánh ngoài): 9 cánh sen lớn xòe rộng sang 2 bên (-80° .. +80°)
-        val outerCount = 9
-        val outerSpread = dp(8.2f)
-        for (i in 0 until outerCount) {
-            val ratio = i.toFloat() / (outerCount - 1).toFloat()
-            val angDeg = (ratio - 0.5f) * 160f
-            val sym = 1f - abs(ratio - 0.5f) * 0.64f
-            val valBand = smoothed[(ratio * (smoothed.size - 1)).toInt().coerceIn(0, smoothed.lastIndex)]
-            val len = safeLen((h * 0.50f + valBand * h * 0.46f) * sym, dp(8f))
+        // 3. Tầng cánh ngoài (9 cánh sen dài mảnh xòe rộng sang trái & phải theo đúng dáng logo Vô Úy)
+        val outerAnglesDeg = floatArrayOf(-81f, -64f, -46f, -24f, 0f, 24f, 46f, 64f, 81f)
+        drawWideLotusLayer(
+            canvas = canvas,
+            cx = cx,
+            anglesDeg = outerAnglesDeg,
+            rxBase = lotusRx,
+            ryBase = lotusRy,
+            petalHalfWidthDp = 5.4f,
+            fillAlphaBase = 0.26f,
+            fillAlphaBoost = 0.42f,
+            strokeAlphaBase = 0.42f,
+            strokeWidthDp = 0.9f,
+            fillColor = accentColor,
+            alpha = alpha,
+            bandOffset = 0f,
+            bandSpan = 1f
+        )
 
-            canvas.save()
-            canvas.translate(cx, 0f)
-            canvas.rotate(angDeg)
+        // 4. Tầng cánh trong (5 cánh nổi khối sáng ấm lồng giữa tạo lớp hoa sen mềm mại)
+        val innerAnglesDeg = floatArrayOf(-56f, -28f, 0f, 28f, 56f)
+        drawWideLotusLayer(
+            canvas = canvas,
+            cx = cx,
+            anglesDeg = innerAnglesDeg,
+            rxBase = lotusRx * 0.62f,
+            ryBase = lotusRy * 0.74f,
+            petalHalfWidthDp = 4.9f,
+            fillAlphaBase = 0.24f,
+            fillAlphaBoost = 0.34f,
+            strokeAlphaBase = 0.52f,
+            strokeWidthDp = 0.85f,
+            fillColor = goldColor,
+            alpha = alpha,
+            bandOffset = 0.18f,
+            bandSpan = 0.64f
+        )
 
-            path.reset()
-            path.moveTo(0f, 0f)
-            path.cubicTo(outerSpread, len * 0.36f, outerSpread * 0.80f, len * 0.78f, 0f, len)
-            path.cubicTo(-outerSpread * 0.80f, len * 0.78f, -outerSpread, len * 0.36f, 0f, 0f)
-            path.close()
-
-            fillPaint.color = withAlpha(accentColor, (0.28f + valBand * 0.42f) * alpha)
-            canvas.drawPath(path, fillPaint)
-
-            strokePaint.color = withAlpha(goldColor, (0.42f + valBand * 0.46f) * alpha)
-            strokePaint.strokeWidth = dp(0.95f)
-            canvas.drawPath(path, strokePaint)
-            canvas.restore()
-        }
-
-        // Tầng 2 (Cánh trong): 5 cánh nổi khối sáng ấm lồng giữa tạo chiều sâu đóa sen
-        val innerCount = 5
-        val innerSpread = dp(6.4f)
-        for (i in 0 until innerCount) {
-            val ratio = i.toFloat() / (innerCount - 1).toFloat()
-            val angDeg = (ratio - 0.5f) * 96f
-            val sym = 1f - abs(ratio - 0.5f) * 0.45f
-            val valBand = smoothed[((0.2f + ratio * 0.6f) * (smoothed.size - 1)).toInt().coerceIn(0, smoothed.lastIndex)]
-            val len = safeLen((h * 0.36f + valBand * h * 0.38f) * sym, dp(6f))
-
-            canvas.save()
-            canvas.translate(cx, 0f)
-            canvas.rotate(angDeg)
-
-            path.reset()
-            path.moveTo(0f, 0f)
-            path.cubicTo(innerSpread, len * 0.38f, innerSpread * 0.76f, len * 0.78f, 0f, len)
-            path.cubicTo(-innerSpread * 0.76f, len * 0.78f, -innerSpread, len * 0.38f, 0f, 0f)
-            path.close()
-
-            fillPaint.color = withAlpha(goldColor, (0.22f + valBand * 0.34f) * alpha)
-            canvas.drawPath(path, fillPaint)
-
-            strokePaint.color = withAlpha(goldColor, (0.50f + valBand * 0.42f) * alpha)
-            strokePaint.strokeWidth = dp(0.85f)
-            canvas.drawPath(path, strokePaint)
-            canvas.restore()
-        }
-
-        // Búp nhụy vàng kim trung tâm nổi bật + điểm sáng ngọc
-        val jLen = safeLen(h * (0.34f + masterLevel * 0.28f), dp(8f))
-        val jW = dp(5.6f)
+        // 5. Búp nhụy vàng kim thanh mảnh chính giữa + điểm sáng ngọc dịu
+        val budLen = safeLen(lotusRy * (0.48f + masterLevel * 0.22f), dp(8f))
+        val budW = dp(4.2f)
         path.reset()
         path.moveTo(cx, 0f)
-        path.cubicTo(cx + jW, jLen * 0.44f, cx + jW * 0.74f, jLen * 0.84f, cx, jLen)
-        path.cubicTo(cx - jW * 0.74f, jLen * 0.84f, cx - jW, jLen * 0.44f, cx, 0f)
+        path.cubicTo(cx + budW, budLen * 0.42f, cx + budW * 0.72f, budLen * 0.84f, cx, budLen)
+        path.cubicTo(cx - budW * 0.72f, budLen * 0.84f, cx - budW, budLen * 0.42f, cx, 0f)
         path.close()
-        fillPaint.color = withAlpha(goldColor, (0.76f + masterLevel * 0.22f) * alpha)
+        fillPaint.color = withAlpha(goldColor, (0.74f + masterLevel * 0.24f) * alpha)
         canvas.drawPath(path, fillPaint)
 
         fillPaint.color = withAlpha(moonColor, (0.55f + masterLevel * 0.42f) * alpha)
-        canvas.drawCircle(cx, jLen * 0.76f, dp(1.45f + masterLevel * 0.85f), fillPaint)
+        canvas.drawCircle(cx, budLen * 0.72f, dp(1.25f + masterLevel * 0.65f), fillPaint)
+    }
+
+    /**
+     * Vẽ 1 tầng cánh sen xòe ngang theo elip (rxBase rộng ngang, ryBase thấp gọn) với đầu cánh uốn mềm như logo Vô Úy.
+     */
+    private fun drawWideLotusLayer(
+        canvas: Canvas,
+        cx: Float,
+        anglesDeg: FloatArray,
+        rxBase: Float,
+        ryBase: Float,
+        petalHalfWidthDp: Float,
+        fillAlphaBase: Float,
+        fillAlphaBoost: Float,
+        strokeAlphaBase: Float,
+        strokeWidthDp: Float,
+        fillColor: Int,
+        alpha: Float,
+        bandOffset: Float,
+        bandSpan: Float
+    ) {
+        val count = anglesDeg.size
+        for (i in 0 until count) {
+            val ratio = if (count > 1) i.toFloat() / (count - 1).toFloat() else 0.5f
+            val deg = anglesDeg[i]
+            val theta = (deg * PI / 180.0).toFloat()
+            val bandIdx = ((bandOffset + ratio * bandSpan) * (smoothed.size - 1)).toInt().coerceIn(0, smoothed.lastIndex)
+            val valBand = smoothed[bandIdx]
+
+            // Cánh sen nở rộng ngang theo âm thanh, chiều cao giữ gọn mượt
+            val rx = rxBase * (0.84f + valBand * 0.28f)
+            val ry = ryBase * (0.80f + valBand * 0.24f)
+            val tipX = sin(theta) * rx
+            val tipY = cos(theta) * ry
+            val len = safeLen(hypot(tipX, tipY), dp(8f))
+            // Hệ trục quay của Android: 0° hướng thẳng xuống (+Y), góc dương quay theo chiều kim đồng hồ (sang trái -X)
+            val canvasRotDeg = (-atan2(tipX.toDouble(), tipY.toDouble()) * 180.0 / PI).toFloat()
+
+            // Cánh càng tỏa ngang càng thon thanh tú, đầu cánh hơi uốn nhẹ ra ngoài như cánh sen thật
+            val sideFactor = (abs(deg) / 82f).coerceIn(0f, 1f)
+            val halfW = dp(petalHalfWidthDp * (1.0f + sideFactor * 0.14f))
+            // Uốn nhẹ đầu cánh ngoài hướng lên theo dáng hoa sen nở ngang của logo Vô Úy
+            val tipCurl = (if (deg > 0f) 1f else if (deg < 0f) -1f else 0f) * dp(2.6f) * sideFactor
+
+            canvas.save()
+            canvas.translate(cx, 0f)
+            canvas.rotate(canvasRotDeg)
+
+            path.reset()
+            path.moveTo(0f, 0f)
+            path.cubicTo(halfW, len * 0.34f, halfW * 0.72f + tipCurl * 0.5f, len * 0.76f, tipCurl, len)
+            path.cubicTo(-halfW * 0.72f + tipCurl * 0.5f, len * 0.76f, -halfW, len * 0.34f, 0f, 0f)
+            path.close()
+
+            fillPaint.shader = LinearGradient(
+                0f, 0f, tipCurl, len,
+                withAlpha(goldColor, (fillAlphaBase * 0.72f + valBand * 0.22f) * alpha),
+                withAlpha(fillColor, (fillAlphaBase + valBand * fillAlphaBoost) * alpha),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(path, fillPaint)
+            fillPaint.shader = null
+
+            strokePaint.color = withAlpha(goldColor, (strokeAlphaBase + valBand * 0.42f) * alpha)
+            strokePaint.strokeWidth = dp(strokeWidthDp)
+            canvas.drawPath(path, strokePaint)
+            canvas.restore()
+        }
     }
 
     // ==================== MẪU 2: MƯA HOA MẠN ĐÀ LA ====================

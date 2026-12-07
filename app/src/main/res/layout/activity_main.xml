@@ -174,7 +174,7 @@
         <vn.io.vouy.app.ui.ZenTopVisualizerView
             android:id="@+id/zenTopVisualizer"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
+            android:layout_height="40dp"
             android:layout_gravity="top"
             android:clickable="false"
             android:elevation="6dp"
