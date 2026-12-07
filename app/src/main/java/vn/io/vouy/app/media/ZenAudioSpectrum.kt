@@ -3,7 +3,9 @@ package vn.io.vouy.app.media
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -16,11 +18,10 @@ object ZenAudioSpectrum {
 
     const val BAND_COUNT = 36
 
-    // Tần số tâm (Hz) trải theo thang cảm nhận thính giác phù hợp giọng Pháp Thoại (110Hz..4200Hz) & Chuông Thiền
+    // Tần số tâm (Hz) tập trung vào dải giàu năng lượng nhất của giọng Pháp Thoại & Chuông Thiền (95Hz..2600Hz)
     private val BAND_FREQS_HZ = FloatArray(BAND_COUNT) { idx ->
         val ratio = idx.toFloat() / (BAND_COUNT - 1).toFloat()
-        // Phân bố logarit tự nhiên từ 110Hz đến 4200Hz
-        (110.0 * Math.pow(38.18, ratio.toDouble())).toFloat()
+        (95.0 * Math.pow(27.37, ratio.toDouble())).toFloat()
     }
 
     @Volatile
@@ -31,6 +32,7 @@ object ZenAudioSpectrum {
     private val scratchMono = FloatArray(256)
     private val scratchOut = FloatArray(BAND_COUNT)
     private var latestMaster: Float = 0f
+    private var adaptiveRmsPeak: Float = 0.14f
     private var lastUpdateNanos: Long = 0L
 
     private const val MIN_ANALYSIS_INTERVAL_NANOS = 28_000_000L // ~35Hz tối đa
@@ -39,6 +41,7 @@ object ZenAudioSpectrum {
         synchronized(lock) {
             latestBands.fill(0f)
             latestMaster = 0f
+            adaptiveRmsPeak = 0.14f
             lastUpdateNanos = 0L
         }
     }
@@ -178,7 +181,20 @@ object ZenAudioSpectrum {
 
     private fun analyzeMonoAndStore(mono: FloatArray, count: Int, effectiveRate: Int, nowNanos: Long) {
         if (count < 16) return
-        val master = computeBandsFromNormalizedMono(mono, count, effectiveRate, scratchOut)
+        // Tự động thích nghi ngưỡng đỉnh theo âm lượng bản thu (bài giảng thu nhỏ hay to đều nhảy nhịp rõ nét)
+        var sumSq = 0.0
+        for (i in 0 until count) {
+            val s = mono[i].toDouble()
+            sumSq += s * s
+        }
+        val rms = sqrt(sumSq / count.toDouble()).toFloat()
+        if (rms.isFinite() && rms > 0.002f) {
+            adaptiveRmsPeak = max(rms, adaptiveRmsPeak * 0.982f).coerceIn(0.055f, 0.58f)
+        } else {
+            adaptiveRmsPeak = (adaptiveRmsPeak * 0.992f).coerceAtLeast(0.055f)
+        }
+
+        val master = computeBandsFromNormalizedMono(mono, count, effectiveRate, scratchOut, referencePeak = adaptiveRmsPeak)
         synchronized(lock) {
             for (i in 0 until BAND_COUNT) {
                 latestBands[i] = scratchOut[i]
@@ -192,14 +208,15 @@ object ZenAudioSpectrum {
         mono: FloatArray,
         count: Int,
         effectiveRate: Int,
-        outBands: FloatArray
+        outBands: FloatArray,
+        referencePeak: Float = 0.24f
     ): Float {
         if (count < 16) {
             outBands.fill(0f)
             return 0f
         }
 
-        // 1. Tính năng lượng RMS tổng (nhạy tốt với giọng nói Pháp Thoại vốn âm lượng vừa phải)
+        // 1. Tính năng lượng RMS tổng có độ tương phản cao giữa khoảng lặng và nhấn giọng
         var sumSq = 0.0
         for (i in 0 until count) {
             val s = mono[i].toDouble()
@@ -210,10 +227,12 @@ object ZenAudioSpectrum {
             outBands.fill(0f)
             return 0f
         }
-        // Nén phi tuyến kiểu log nhẹ để giọng nói êm vẫn nổi sóng rõ nhưng đoạn to không bị bệt đỉnh
-        val masterNorm = (sqrt((rms * 3.8f).coerceIn(0f, 1.4f))).coerceIn(0f, 1f)
+        val ref = referencePeak.coerceAtLeast(0.05f)
+        val rawNorm = (rms / ref).coerceIn(0f, 1.15f)
+        // Đường cong tương phản động: ngắt câu hạ rõ xuống thấp, nhấn giọng bật mạnh lên đỉnh
+        val masterNorm = rawNorm.coerceIn(0f, 1f).pow(1.22f).coerceIn(0f, 1f)
 
-        // 2. Bộ lọc Goertzel 12 điểm gốc (rất nhanh ~12*count phép nhân) rồi nội suy mượt ra 36 dải
+        // 2. Bộ lọc Goertzel 12 điểm gốc (rất nhanh) rồi nội suy mượt ra 36 dải
         val anchorCount = 12
         val anchors = FloatArray(anchorCount)
         val nyquist = effectiveRate * 0.46f
@@ -229,7 +248,6 @@ object ZenAudioSpectrum {
             var s1 = 0f
             var s2 = 0f
             for (i in 0 until count) {
-                // Cửa sổ tam giác nhẹ (Bartlett) để giảm nhiễu rò phổ mà không tốn hàm lượng giác
                 val pos = i * invN
                 val win = if (pos < 0.5f) pos * 2f else (1f - pos) * 2f
                 s0 = mono[i] * win + coeff * s1 - s2
@@ -237,11 +255,12 @@ object ZenAudioSpectrum {
                 s1 = s0
             }
             val power = (s1 * s1 + s2 * s2 - coeff * s1 * s2).coerceAtLeast(0f)
-            val mag = sqrt(power.toDouble()).toFloat() * (2.6f * invN)
-            // Bù nhẹ dải tần cao (giọng nói tự nhiên suy giảm ~6dB/octave ở tần số cao)
-            val tiltBoost = 1.0f + (a.toFloat() / anchorCount.toFloat()) * 1.45f
-            val curved = sqrt((mag * tiltBoost * 4.2f).coerceIn(0f, 1.5f)).coerceIn(0f, 1f)
-            anchors[a] = (curved * 0.78f + masterNorm * 0.22f).coerceIn(0f, 1f)
+            val mag = sqrt(power.toDouble()).toFloat() * (2.8f * invN)
+            // Bù dải trung-cao cho giọng nói & chuông ngân, chia theo ngưỡng đỉnh thích nghi để sóng nhảy sinh động
+            val tiltBoost = 1.0f + (a.toFloat() / anchorCount.toFloat()) * 1.85f
+            val bandRatio = ((mag * tiltBoost * 2.15f) / ref).coerceIn(0f, 1.25f)
+            val dynamicBand = bandRatio.coerceIn(0f, 1f).pow(1.18f)
+            anchors[a] = (dynamicBand * 0.84f + masterNorm * 0.16f).coerceIn(0f, 1f)
         }
 
         // Nội suy mượt từ 12 điểm gốc ra số lượng dải yêu cầu
