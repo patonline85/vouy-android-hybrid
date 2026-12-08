@@ -966,11 +966,13 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         setLibraryVisible(true)
                         binding.bottomNav.post { binding.bottomNav.selectedItemId = R.id.nav_library }
                     } else {
-                        switchToWebTab("eco_reload", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
+                        val alreadyOnRadio = !isLibraryVisible && currentWebRouteMode == "eco" && currentWebRouteHost == "radio.vouy.io.vn"
+                        switchToWebTab(if (alreadyOnRadio) "eco_reload" else "eco", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
                     }
                 }
                 R.id.nav_blog -> {
-                    switchToWebTab("eco_reload", "https://blog.vouy.io.vn/", "Vô Úy Blog")
+                    val alreadyOnBlog = !isLibraryVisible && currentWebRouteMode == "eco" && currentWebRouteHost == "blog.vouy.io.vn"
+                    switchToWebTab(if (alreadyOnBlog) "eco_reload" else "eco", "https://blog.vouy.io.vn/", "Vô Úy Blog")
                 }
                 R.id.nav_practice -> showPracticeBottomSheet()
                 R.id.nav_library -> binding.libraryPanel.rvDownloadedTracks.smoothScrollToPosition(0)
@@ -3999,32 +4001,35 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val js = """
             (function(){
                 var applied = false;
-                if (window.__VOUY_APPLY_NATIVE_THEME__) {
-                    applied = Boolean(window.__VOUY_APPLY_NATIVE_THEME__('$prefMode', '$resolved'));
-                }
-                if (!applied) {
-                    try {
-                        if ('$prefMode' === 'system') {
-                            try { localStorage.removeItem('theme'); } catch(_e){}
+                window.__VOUY_APPLYING_NATIVE_THEME__ = true;
+                try {
+                    if (window.__VOUY_APPLY_NATIVE_THEME__) {
+                        applied = Boolean(window.__VOUY_APPLY_NATIVE_THEME__('$prefMode', '$resolved'));
+                    }
+                    if (!applied) {
+                        try {
+                            try { localStorage.setItem('theme', '$resolved'); } catch(_e){}
                             if (window.VouyTheme && typeof window.VouyTheme.apply === 'function') {
-                                window.VouyTheme.apply('$resolved', { propagate: true });
+                                window.VouyTheme.apply('$resolved', { propagate: true, userInitiated: false });
+                                applied = true;
+                            } else if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
+                                window.VouyTheme.set('$resolved');
                                 applied = true;
                             }
-                        } else if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
-                            window.VouyTheme.set('$resolved');
-                            applied = true;
+                        } catch(_e){}
+                    }
+                    try {
+                        if (window.VouyTheme && typeof window.VouyTheme.syncIframes === 'function') {
+                            window.VouyTheme.syncIframes('$resolved');
+                        } else {
+                            document.querySelectorAll('iframe').forEach(function(f){
+                                try { f.contentWindow && f.contentWindow.postMessage({ type: 'VOUY_THEME_CHANGE', theme: '$resolved' }, '*'); } catch(_e){}
+                            });
                         }
                     } catch(_e){}
+                } finally {
+                    window.__VOUY_APPLYING_NATIVE_THEME__ = false;
                 }
-                try {
-                    if (window.VouyTheme && typeof window.VouyTheme.syncIframes === 'function') {
-                        window.VouyTheme.syncIframes('$resolved');
-                    } else {
-                        document.querySelectorAll('iframe').forEach(function(f){
-                            try { f.contentWindow && f.contentWindow.postMessage({ type: 'VOUY_THEME_CHANGE', theme: '$resolved' }, '*'); } catch(_e){}
-                        });
-                    }
-                } catch(_e){}
             })();
         """.trimIndent()
         binding.mainWebView.evaluateJavascript(js, null)
@@ -4070,6 +4075,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 return@runOnUiThread
             }
             val isDark = mode == "dark"
+            if (getSavedThemePreference() == THEME_SYSTEM && isDark == isCurrentThemeDark) {
+                return@runOnUiThread
+            }
             val newPref = if (isDark) THEME_DARK else THEME_LIGHT
             cachedThemePreference = newPref
             getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)

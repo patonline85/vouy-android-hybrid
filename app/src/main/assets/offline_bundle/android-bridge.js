@@ -35,6 +35,57 @@
         html.is-android-app #vouy-zen-visualizer {
             display: none !important;
         }
+        html.is-android-app #content-frame,
+        html.is-android-app #radio-frame,
+        html.is-android-app #blog-frame,
+        html.is-android-app #blog-frame.blog-frame-visible {
+            background-color: #F9F7F2;
+        }
+        html.is-android-app #blog-frame.blog-frame-visible {
+            width: 100%;
+            flex: 1;
+            min-height: 0;
+            border: none;
+            display: block;
+        }
+        html.is-android-app #blog-frame.hidden {
+            display: none !important;
+        }
+        html.is-android-app.dark #content-frame,
+        html.is-android-app[data-theme="dark"] #content-frame,
+        html.is-android-app.dark #radio-frame,
+        html.is-android-app[data-theme="dark"] #radio-frame,
+        html.is-android-app.dark #blog-frame,
+        html.is-android-app[data-theme="dark"] #blog-frame {
+            background-color: #1E1919 !important;
+        }
+        html.is-android-app #radio-frame.radio-frame-bg,
+        html.is-android-app #blog-frame.blog-frame-bg {
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            border: none !important;
+            z-index: -1 !important;
+        }
+        html.is-android-app #home-view.hidden {
+            display: block !important;
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            z-index: -2 !important;
+        }
         html.is-android-app #home-theme-btn {
             top: calc(0.85rem + var(--android-safe-top, 0px));
         }
@@ -109,22 +160,22 @@
     }
 
     let isApplyingNativeTheme = false;
+    let notifiedThemeInCurrentTick = false;
 
     function notifyNativeTheme(mode) {
         if (mode !== 'dark' && mode !== 'light') return;
-        if (isApplyingNativeTheme) return;
+        if (isApplyingNativeTheme || window.__VOUY_APPLYING_NATIVE_THEME__) return;
         try {
             native.onThemeChanged?.(mode);
         } catch (_e) {}
     }
 
-    function applyFallbackRootTheme(prefMode, target) {
+    function applyFallbackRootTheme(target) {
         const isDark = target === 'dark';
         const root = document.documentElement;
         if (!root) return;
         try {
-            if (prefMode === 'system') localStorage.removeItem('theme');
-            else localStorage.setItem('theme', target);
+            localStorage.setItem('theme', target);
         } catch (_e) {}
         root.classList.toggle('dark', isDark);
         root.classList.toggle('light', !isDark);
@@ -136,26 +187,26 @@
     window.__VOUY_APPLY_NATIVE_THEME__ = function (prefMode, resolvedMode) {
         const target = resolvedMode === 'dark' ? 'dark' : 'light';
         isApplyingNativeTheme = true;
+        window.__VOUY_APPLYING_NATIVE_THEME__ = true;
         try {
-            if (prefMode === 'system') {
-                try { localStorage.removeItem('theme'); } catch (_e) {}
-                if (window.VouyTheme && typeof window.VouyTheme.apply === 'function') {
-                    window.VouyTheme.apply(target, { propagate: true });
-                    return true;
-                }
-                applyFallbackRootTheme('system', target);
+            // Luôn lưu màu thực tế (dark/light) vào localStorage trong WebView Android
+            // để chống lệch prefers-color-scheme khi bật FORCE_DARK_OFF; chế độ 'system' do SharedPreferences Native quản lý.
+            try { localStorage.setItem('theme', target); } catch (_e) {}
+            if (window.VouyTheme && typeof window.VouyTheme.apply === 'function') {
+                window.VouyTheme.apply(target, { propagate: true, userInitiated: false });
                 return true;
             }
             if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
                 window.VouyTheme.set(target);
                 return true;
             }
-            applyFallbackRootTheme(target, target);
+            applyFallbackRootTheme(target);
             return true;
         } catch (_e) {
             return false;
         } finally {
             isApplyingNativeTheme = false;
+            window.__VOUY_APPLYING_NATIVE_THEME__ = false;
         }
     };
 
@@ -168,9 +219,27 @@
         }
     } catch (_e) {}
 
+    // CHỈ báo ngược lên Native khi người dùng THỰC SỰ chủ động bấm đổi Sáng/Tối (không bao giờ báo trên passive apply -> giữ bền vững chế độ Hệ thống)
     window.addEventListener('vouy:theme-change', (ev) => {
-        if (isApplyingNativeTheme) return;
-        const m = ev?.detail?.theme || resolveConfirmedWebTheme();
+        if (isApplyingNativeTheme || window.__VOUY_APPLYING_NATIVE_THEME__) return;
+        if (!ev || !ev.detail || ev.detail.userInitiated !== true) return;
+        const m = ev.detail.theme || resolveConfirmedWebTheme();
+        if (m) {
+            notifiedThemeInCurrentTick = true;
+            notifyNativeTheme(m);
+            setTimeout(() => { notifiedThemeInCurrentTick = false; }, 0);
+        }
+    });
+
+    // Tương thích cả bản vouy-theme.js cũ trên server (chưa gắn userInitiated): bắt cú bấm trực tiếp vào nút đổi Sáng/Tối
+    document.addEventListener('click', (ev) => {
+        if (isApplyingNativeTheme || window.__VOUY_APPLYING_NATIVE_THEME__) return;
+        const btn = ev.target && ev.target.closest
+            ? ev.target.closest('[data-vouy-theme-toggle], #home-theme-btn, button[onclick*="toggleVouyTheme"]')
+            : null;
+        if (!btn) return;
+        if (notifiedThemeInCurrentTick) return;
+        const m = resolveConfirmedWebTheme();
         if (m) notifyNativeTheme(m);
     });
 
@@ -527,6 +596,14 @@
             return;
         }
 
+        if (data.type === 'VOUY_THEME_FROM_CHILD' && (data.theme === 'dark' || data.theme === 'light')) {
+            if (!notifiedThemeInCurrentTick) {
+                notifiedThemeInCurrentTick = true;
+                notifyNativeTheme(data.theme);
+                setTimeout(() => { notifiedThemeInCurrentTick = false; }, 0);
+            }
+        }
+
         // Bug Auth Android (v2.2): Chặn YEU_CAU_DANG_NHAP_FIREBASE từ quanlyapi.html & VOUY_ANDROID_GOOGLE_LOGIN từ niemkinh
         if (data.type === 'YEU_CAU_DANG_NHAP_FIREBASE' && typeof native.signInWithGoogle === 'function') {
             ev.stopImmediatePropagation();
@@ -714,7 +791,11 @@
     };
 
     function broadcastAudioStateToFrames() {
-        const frames = [document.getElementById('radio-frame'), document.getElementById('content-frame')];
+        const frames = [
+            document.getElementById('radio-frame'),
+            document.getElementById('blog-frame'),
+            document.getElementById('content-frame')
+        ];
         frames.forEach((f) => {
             if (!f || !f.contentWindow) return;
             try {
@@ -821,15 +902,18 @@
                 currentRouteMode = 'eco';
                 notifyWorkspaceMode(url, 'eco');
                 const isRadio = url.includes('radio.vouy.io.vn');
+                const isBlog = url.includes('blog.vouy.io.vn');
                 const frame = isRadio
                     ? document.getElementById('radio-frame')
-                    : document.getElementById('content-frame');
+                    : (isBlog && document.getElementById('blog-frame'))
+                        ? document.getElementById('blog-frame')
+                        : document.getElementById('content-frame');
                 if (frame) {
                     frame.dataset.loadedHost = '';
-                    if (!isRadio) frame.dataset.frameMode = '';
+                    if (!isRadio && !isBlog) frame.dataset.frameMode = '';
                 }
-                if (typeof openEcosystemApp === 'function') {
-                    openEcosystemApp(null, url, title || 'Vô Úy', 'fa-spa', '', true);
+                if (typeof window.openEcosystemApp === 'function') {
+                    window.openEcosystemApp(null, url, title || 'Vô Úy', 'fa-spa', '', true);
                     return true;
                 }
                 if (frame) {
@@ -859,6 +943,10 @@
             if (action === 'toggle_theme') {
                 if (typeof window.toggleVouyTheme === 'function') {
                     window.toggleVouyTheme();
+                    if (!notifiedThemeInCurrentTick) {
+                        const m = resolveConfirmedWebTheme();
+                        if (m) notifyNativeTheme(m);
+                    }
                     return true;
                 }
             }
@@ -1060,9 +1148,240 @@
     };
 
     // =========================================================================
+    // 8C. TỰ CHỮA LÀNH IFRAME BLOG CỐ ĐỊNH & VỊ TRÍ CUỘN TRANG CHỦ (TƯƠNG THÍCH CẢ SERVER CŨ)
+    // =========================================================================
+    function ensurePersistentBlogAndHomeScroll() {
+        const existingBlogFrame = document.getElementById('blog-frame');
+        if (existingBlogFrame) {
+            if (existingBlogFrame.dataset.androidAudioBound !== '1') {
+                existingBlogFrame.dataset.androidAudioBound = '1';
+                existingBlogFrame.addEventListener('load', () => {
+                    broadcastAudioStateToFrames();
+                });
+            }
+            return;
+        }
+
+        const wrapper = document.getElementById('main-content-wrapper');
+        if (!wrapper) return;
+
+        const blogFrame = document.createElement('iframe');
+        blogFrame.id = 'blog-frame';
+        blogFrame.src = 'about:blank';
+        blogFrame.className = 'hidden';
+        blogFrame.title = 'Vô Úy Blog';
+        blogFrame.setAttribute('allow', 'web-share *; clipboard-read *; clipboard-write *; autoplay *; fullscreen *; encrypted-media *; picture-in-picture *');
+        blogFrame.dataset.androidAudioBound = '1';
+
+        const radioFrame = document.getElementById('radio-frame');
+        if (radioFrame && radioFrame.parentNode === wrapper) {
+            wrapper.insertBefore(blogFrame, radioFrame.nextSibling);
+        } else {
+            wrapper.appendChild(blogFrame);
+        }
+
+        const homeView = document.getElementById('home-view');
+        const contentFrame = document.getElementById('content-frame');
+        const ecoOpenExternal = document.getElementById('eco-open-external');
+        const homeScrollArea = document.querySelector('.home-scroll-area');
+
+        let polySavedHomeScrollTop = 0;
+        let polyBlogForeground = false;
+        let polyBlogLoaded = false;
+        let polyBlogUrl = '';
+
+        if (homeScrollArea) {
+            homeScrollArea.addEventListener('scroll', () => {
+                if (homeView && !homeView.classList.contains('hidden')) {
+                    polySavedHomeScrollTop = homeScrollArea.scrollTop;
+                }
+            }, { passive: true });
+        }
+
+        function polyRememberHomeScroll() {
+            if (homeScrollArea && homeView && !homeView.classList.contains('hidden')) {
+                polySavedHomeScrollTop = homeScrollArea.scrollTop;
+            }
+        }
+
+        function polyRestoreHomeScroll() {
+            if (!homeScrollArea) return;
+            const targetTop = polySavedHomeScrollTop;
+            if (Math.abs(homeScrollArea.scrollTop - targetTop) > 1) {
+                homeScrollArea.scrollTop = targetTop;
+            }
+            requestAnimationFrame(() => {
+                if (homeView && !homeView.classList.contains('hidden') && Math.abs(homeScrollArea.scrollTop - targetTop) > 1) {
+                    homeScrollArea.scrollTop = targetTop;
+                }
+            });
+        }
+
+        function polyIsBlogUrl(url) {
+            try {
+                return new URL(url, window.location.href).hostname.toLowerCase() === 'blog.vouy.io.vn';
+            } catch (_e) {
+                return String(url || '').toLowerCase().includes('blog.vouy.io.vn');
+            }
+        }
+
+        function polyMoveBlogToBackground() {
+            polyBlogForeground = false;
+            if (polyBlogLoaded) {
+                blogFrame.classList.remove('blog-frame-visible', 'hidden');
+                blogFrame.classList.add('blog-frame-bg');
+            } else {
+                blogFrame.classList.remove('blog-frame-visible', 'blog-frame-bg');
+                blogFrame.classList.add('hidden');
+            }
+        }
+
+        blogFrame.addEventListener('load', () => {
+            if (polyBlogForeground && typeof window.setEcoLoading === 'function') {
+                window.setEcoLoading(false);
+            }
+            if (window.VouyTheme && typeof window.VouyTheme.syncIframes === 'function') {
+                window.VouyTheme.syncIframes();
+            }
+            broadcastAudioStateToFrames();
+        });
+
+        const origShowHome = window.showHomeView;
+        if (typeof origShowHome === 'function') {
+            window.showHomeView = function () {
+                polyMoveBlogToBackground();
+                const res = origShowHome.apply(this, arguments);
+                polyRestoreHomeScroll();
+                return res;
+            };
+        }
+
+        const origOpenTool = window.openToolPage;
+        if (typeof origOpenTool === 'function') {
+            window.openToolPage = function () {
+                polyRememberHomeScroll();
+                polyMoveBlogToBackground();
+                return origOpenTool.apply(this, arguments);
+            };
+        }
+
+        const origReloadEco = window.reloadEcosystemFrame;
+        if (typeof origReloadEco === 'function') {
+            window.reloadEcosystemFrame = function () {
+                if (polyBlogForeground) {
+                    if (typeof window.setEcoLoading === 'function') window.setEcoLoading(true);
+                    blogFrame.src = polyBlogUrl || 'https://blog.vouy.io.vn/';
+                    return;
+                }
+                return origReloadEco.apply(this, arguments);
+            };
+        }
+
+        const origOpenEco = window.openEcosystemApp;
+        if (typeof origOpenEco === 'function') {
+            window.openEcosystemApp = function (event, url, title, iconClass, gaEvent, forceReload) {
+                if (event && (event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1)) {
+                    return true;
+                }
+                if (!polyIsBlogUrl(url)) {
+                    polyRememberHomeScroll();
+                    polyMoveBlogToBackground();
+                    return origOpenEco.apply(this, arguments);
+                }
+
+                if (event) event.preventDefault();
+                if (!url) return false;
+                if (gaEvent && typeof window.gtag === 'function') {
+                    window.gtag('event', gaEvent);
+                }
+
+                const wasHomeVisible = Boolean(homeView && !homeView.classList.contains('hidden'));
+                const wasBlogForeground = polyBlogForeground;
+                polyRememberHomeScroll();
+                if (homeView) homeView.classList.add('hidden');
+                if (typeof window.setEcoTopbarVisible === 'function') window.setEcoTopbarVisible(true);
+                if (ecoOpenExternal) ecoOpenExternal.href = url;
+                if (typeof window.updateEcoActivePill === 'function') window.updateEcoActivePill(url);
+                document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+
+                if (typeof window.moveRadioFrameToBackground === 'function') {
+                    window.moveRadioFrameToBackground();
+                } else if (radioFrame) {
+                    radioFrame.classList.remove('radio-frame-visible', 'hidden');
+                    radioFrame.classList.add('radio-frame-bg');
+                }
+                if (contentFrame) {
+                    contentFrame.classList.add('hidden');
+                    if (contentFrame.dataset.frameMode === 'tool') {
+                        contentFrame.dataset.frameMode = '';
+                        contentFrame.dataset.loadedHost = '';
+                        contentFrame.src = 'about:blank';
+                    }
+                }
+
+                polyBlogForeground = true;
+                blogFrame.title = title || 'Vô Úy Blog';
+                blogFrame.classList.remove('hidden', 'blog-frame-bg');
+                blogFrame.classList.add('blog-frame-visible');
+
+                let parsedBlogUrl = null;
+                try { parsedBlogUrl = new URL(url, window.location.href); } catch (_e) {}
+                const hasSpecificBlogArticle = Boolean(
+                    parsedBlogUrl &&
+                    ((parsedBlogUrl.pathname && parsedBlogUrl.pathname !== '/') || parsedBlogUrl.search)
+                );
+
+                if (forceReload || !polyBlogLoaded) {
+                    if (typeof window.setEcoLoading === 'function') window.setEcoLoading(true);
+                    polyBlogLoaded = true;
+                    polyBlogUrl = url;
+                    blogFrame.src = url;
+                } else if (hasSpecificBlogArticle && polyBlogUrl !== url) {
+                    if (typeof window.setEcoLoading === 'function') window.setEcoLoading(true);
+                    polyBlogUrl = url;
+                    blogFrame.src = url;
+                } else if (wasBlogForeground && !hasSpecificBlogArticle) {
+                    if (typeof window.setEcoLoading === 'function') window.setEcoLoading(true);
+                    polyBlogUrl = 'https://blog.vouy.io.vn/';
+                    blogFrame.src = 'https://blog.vouy.io.vn/';
+                } else {
+                    if (typeof window.setEcoLoading === 'function') window.setEcoLoading(false);
+                    if (ecoOpenExternal && polyBlogUrl) ecoOpenExternal.href = polyBlogUrl;
+                }
+
+                try {
+                    if (wasHomeVisible) {
+                        history.pushState({ vouyEco: true, url }, '', window.location.pathname + window.location.search);
+                    } else {
+                        history.replaceState({ vouyEco: true, url }, '', window.location.pathname + window.location.search);
+                    }
+                } catch (_e) {}
+
+                if (window.VouyTheme && typeof window.VouyTheme.syncIframes === 'function') {
+                    window.VouyTheme.syncIframes();
+                }
+                if (window.VouyLotusPlayer && typeof window.VouyLotusPlayer.syncVisibility === 'function') {
+                    window.VouyLotusPlayer.syncVisibility();
+                }
+                window.dispatchEvent(new CustomEvent('vouy:route-change', {
+                    detail: { host: 'blog.vouy.io.vn', mode: 'eco', url }
+                }));
+                return false;
+            };
+        }
+
+        window.addEventListener('popstate', () => {
+            if (polyBlogForeground && typeof window.showHomeView === 'function') {
+                window.showHomeView(true);
+            }
+        });
+    }
+
+    // =========================================================================
     // 9. KHỞI ĐỘNG AN TOÀN SAU KHI DOM & VOUY-THEME ĐÃ SẴN SÀNG
     // =========================================================================
     function onReady() {
+        ensurePersistentBlogAndHomeScroll();
         patchFirebaseLoginHook();
         hookLotusPlayerToNative();
         enhanceLatestRadioList();

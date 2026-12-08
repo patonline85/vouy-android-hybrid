@@ -28,9 +28,9 @@
 	<meta name="apple-mobile-web-app-title" content="Vô Úy">
 	<link rel="apple-touch-icon" href="/logo.png?v=3">
 	<link rel="icon" href="logo.png" type="image/png">
-	<script src="/vouy-theme.js?v=20261208a"></script>
-	<link id="vouy-theme-css" rel="stylesheet" href="/vouy-theme.css?v=20261208a">
-	<script src="/android-bridge.js?v=20261208a"></script>
+	<script src="/vouy-theme.js?v=20261208b"></script>
+	<link id="vouy-theme-css" rel="stylesheet" href="/vouy-theme.css?v=20261208b">
+	<script src="/android-bridge.js?v=20261208b"></script>
 	<script src="/zen-visualizer.js?v=20261207a"></script>
 	<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDCZWXMH"></script>
 	<script>
@@ -97,7 +97,8 @@
         }
         
         #content-frame,
-        #radio-frame.radio-frame-visible {
+        #radio-frame.radio-frame-visible,
+        #blog-frame.blog-frame-visible {
             width: 100%;
             flex: 1;
             min-height: 0;
@@ -110,12 +111,17 @@
         html.dark #radio-frame,
         html[data-theme="dark"] #radio-frame,
         html.dark #radio-frame.radio-frame-visible,
-        html[data-theme="dark"] #radio-frame.radio-frame-visible {
+        html[data-theme="dark"] #radio-frame.radio-frame-visible,
+        html.dark #blog-frame,
+        html[data-theme="dark"] #blog-frame,
+        html.dark #blog-frame.blog-frame-visible,
+        html[data-theme="dark"] #blog-frame.blog-frame-visible {
             background-color: #1E1919 !important;
         }
 
-        /* Iframe Radio giữ nguyên kích thước khung nhìn khi chạy ngầm để chuyển tab tức thì 0ms, KHÔNG chớp trắng */
-        #radio-frame.radio-frame-bg {
+        /* Iframe Radio & Blog giữ nguyên kích thước khung nhìn khi chạy ngầm để chuyển tab tức thì 0ms, KHÔNG chớp trắng, KHÔNG load lại Blog khi mở Tu Học */
+        #radio-frame.radio-frame-bg,
+        #blog-frame.blog-frame-bg {
             position: absolute;
             top: 0;
             left: 0;
@@ -146,6 +152,7 @@
 
         #content-frame.hidden,
         #radio-frame.hidden,
+        #blog-frame.hidden,
         #eco-topbar.hidden,
         #lotus-mini-player.hidden,
         #btn-pwa-install.hidden,
@@ -1520,6 +1527,9 @@
 
         <!-- IFRAME RIÊNG CHO RADIO VÔ ÚY (GIỮ PHÁT NỀN KHI CHUYỂN TRANG) -->
         <iframe id="radio-frame" src="about:blank" class="hidden" title="Radio Vô Úy" allow="web-share *; clipboard-read *; clipboard-write *; autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"></iframe>
+
+        <!-- IFRAME RIÊNG CHO VÔ ÚY BLOG (GIỮ NGUYÊN BÀI ĐANG ĐỌC KHI CHUYỂN QUA TU HỌC / RADIO / TRANG CHỦ) -->
+        <iframe id="blog-frame" src="about:blank" class="hidden" title="Vô Úy Blog" allow="web-share *; clipboard-read *; clipboard-write *; autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"></iframe>
     </div>
 
     <!-- POPUP NHỎ TÌM KIẾM ĐỊA ĐIỂM THỜI TIẾT -->
@@ -1692,6 +1702,7 @@
         const overlay = document.getElementById('overlay');
         const contentFrame = document.getElementById('content-frame');
         const radioFrame = document.getElementById('radio-frame');
+        const blogFrame = document.getElementById('blog-frame');
         const assistiveBtn = document.getElementById('assistive-btn');
         const ecoTopbar = document.getElementById('eco-topbar');
         const ecoLoadingBar = document.getElementById('eco-loading-bar');
@@ -1728,10 +1739,21 @@
         let radioFrameLoaded = false;
         let radioFrameAlive = false;
         let currentRadioFrameUrl = '';
+        let isBlogFrameForeground = false;
+        let blogFrameLoaded = false;
+        let currentBlogFrameUrl = '';
 
         function isRadioAppUrl(url) {
             try {
                 return new URL(url).hostname.toLowerCase() === 'radio.vouy.io.vn';
+            } catch (_e) {
+                return false;
+            }
+        }
+
+        function isBlogAppUrl(url) {
+            try {
+                return new URL(url).hostname.toLowerCase() === 'blog.vouy.io.vn';
             } catch (_e) {
                 return false;
             }
@@ -1759,6 +1781,18 @@
             } else {
                 radioFrame.classList.remove('radio-frame-visible', 'radio-frame-bg');
                 radioFrame.classList.add('hidden');
+            }
+        }
+
+        function moveBlogFrameToBackground() {
+            isBlogFrameForeground = false;
+            if (!blogFrame) return;
+            if (blogFrameLoaded) {
+                blogFrame.classList.remove('blog-frame-visible', 'hidden');
+                blogFrame.classList.add('blog-frame-bg');
+            } else {
+                blogFrame.classList.remove('blog-frame-visible', 'blog-frame-bg');
+                blogFrame.classList.add('hidden');
             }
         }
 
@@ -1808,6 +1842,7 @@
 
             // Giữ Radio chạy nền và giữ nguyên iframe đang đọc (Blog/Kinh Văn) để quay lại không mất vị trí đọc
             moveRadioFrameToBackground();
+            moveBlogFrameToBackground();
             isEcoMode = false;
             currentEcoUrl = '';
 
@@ -1849,6 +1884,7 @@
 
             if (isRadioAppUrl(url) && radioFrame) {
                 const wasRadioForeground = isRadioFrameForeground;
+                moveBlogFrameToBackground();
                 if (contentFrame) {
                     contentFrame.classList.add('hidden');
                     if (contentFrame.dataset.frameMode === 'tool') {
@@ -1891,8 +1927,53 @@
                         ecoOpenExternal.href = currentRadioFrameUrl;
                     }
                 }
+            } else if (isBlogAppUrl(url) && blogFrame) {
+                const wasBlogForeground = isBlogFrameForeground;
+                moveRadioFrameToBackground();
+                if (contentFrame) {
+                    contentFrame.classList.add('hidden');
+                    if (contentFrame.dataset.frameMode === 'tool') {
+                        contentFrame.dataset.frameMode = '';
+                        contentFrame.dataset.loadedHost = '';
+                        contentFrame.src = 'about:blank';
+                    }
+                }
+                isBlogFrameForeground = true;
+                blogFrame.title = title || 'Vô Úy Blog';
+                blogFrame.classList.remove('hidden', 'blog-frame-bg');
+                blogFrame.classList.add('blog-frame-visible');
+
+                let parsedBlogUrl = null;
+                try { parsedBlogUrl = new URL(url); } catch (_e) {}
+                const hasSpecificBlogArticle = Boolean(
+                    parsedBlogUrl &&
+                    ((parsedBlogUrl.pathname && parsedBlogUrl.pathname !== '/') || parsedBlogUrl.search)
+                );
+
+                if (forceReload || !blogFrameLoaded) {
+                    setEcoLoading(true);
+                    blogFrameLoaded = true;
+                    currentBlogFrameUrl = url;
+                    blogFrame.src = url;
+                } else if (hasSpecificBlogArticle && currentBlogFrameUrl !== url) {
+                    setEcoLoading(true);
+                    currentBlogFrameUrl = url;
+                    blogFrame.src = url;
+                } else if (wasBlogForeground && !hasSpecificBlogArticle) {
+                    // Đang ở sẵn tab Blog trên thanh Eco Topbar và bấm lại nút Blog -> về trang chủ Blog
+                    setEcoLoading(true);
+                    currentBlogFrameUrl = 'https://blog.vouy.io.vn/';
+                    blogFrame.src = 'https://blog.vouy.io.vn/';
+                } else {
+                    // Quay lại Blog từ bất kỳ tab nào (Trang Chủ, Radio, Niệm Kinh, Kinh Văn, Lịch Âm, Thư Viện) -> giữ nguyên bài & vị trí đang đọc!
+                    setEcoLoading(false);
+                    if (ecoOpenExternal && currentBlogFrameUrl) {
+                        ecoOpenExternal.href = currentBlogFrameUrl;
+                    }
+                }
             } else {
                 moveRadioFrameToBackground();
+                moveBlogFrameToBackground();
                 if (contentFrame) {
                     contentFrame.title = title || 'Vô Úy';
                     contentFrame.classList.remove('hidden');
@@ -1955,6 +2036,12 @@
                 radioFrame.src = reloadUrl;
                 return;
             }
+            if (isBlogFrameForeground && blogFrame) {
+                const reloadUrl = currentBlogFrameUrl || 'https://blog.vouy.io.vn/';
+                setEcoLoading(true);
+                blogFrame.src = reloadUrl;
+                return;
+            }
             if (!contentFrame || !currentEcoUrl) return;
             setEcoLoading(true);
             try {
@@ -1980,6 +2067,13 @@
                 if (radioFrameLoaded) {
                     sendRadioFrameCmd('query');
                 }
+            });
+        }
+
+        if (blogFrame) {
+            blogFrame.addEventListener('load', () => {
+                if (isBlogFrameForeground) setEcoLoading(false);
+                if (window.VouyTheme) window.VouyTheme.syncIframes();
             });
         }
 
@@ -2045,6 +2139,7 @@
             setEcoTopbarVisible(false);
             setEcoLoading(false);
             moveRadioFrameToBackground();
+            moveBlogFrameToBackground();
 
             // Xóa key cũ của app con để tránh tự gọi auth trước khi trang chủ gắn token
             localStorage.removeItem('user_email');

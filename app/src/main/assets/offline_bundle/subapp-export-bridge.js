@@ -26,16 +26,12 @@
         try {
             if (typeof native.getResolvedTheme !== 'function') return;
             const resolved = native.getResolvedTheme() === 'dark' ? 'dark' : 'light';
-            const pref = (typeof native.getThemePreference === 'function') ? native.getThemePreference() : resolved;
             const isDark = resolved === 'dark';
-            const isMainVouyOrigin = Boolean(window.location && window.location.hostname === 'vouy.io.vn');
 
+            // Trong App Android, MainActivity quản lý trạng thái 'system'/'light'/'dark' qua SharedPreferences.
+            // Luôn đồng bộ localStorage.theme = resolved để tránh FORCE_DARK_OFF làm matchMedia báo sai 'light' khi hệ thống đang Tối.
             try {
-                if (isMainVouyOrigin && pref === 'system') {
-                    localStorage.removeItem('theme');
-                } else {
-                    localStorage.setItem('theme', resolved);
-                }
+                localStorage.setItem('theme', resolved);
             } catch (_e) {}
 
             const root = document.documentElement;

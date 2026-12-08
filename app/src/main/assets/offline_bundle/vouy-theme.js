@@ -8,7 +8,7 @@
     if (window.__VOUY_THEME_LOADED__) return;
     window.__VOUY_THEME_LOADED__ = true;
 
-    const THEME_CSS_VERSION = '20261208a';
+    const THEME_CSS_VERSION = '20261208b';
     const THEME_CSS_HREF = '/vouy-theme.css?v=' + THEME_CSS_VERSION;
     const STORAGE_KEY = 'theme'; // Đồng nhất hoàn toàn với Radio Vô Úy (localStorage.theme)
 
@@ -128,21 +128,27 @@
         }
 
         try {
-            window.dispatchEvent(new CustomEvent('vouy:theme-change', { detail: { theme: isDark ? 'dark' : 'light' } }));
+            window.dispatchEvent(new CustomEvent('vouy:theme-change', {
+                detail: {
+                    theme: isDark ? 'dark' : 'light',
+                    userInitiated: Boolean(opts.userInitiated)
+                }
+            }));
         } catch (_e) {}
     }
 
-    function setTheme(mode) {
+    function setTheme(mode, options) {
+        const opts = options || {};
         const normalized = mode === 'dark' ? 'dark' : 'light';
         try {
             localStorage.setItem(STORAGE_KEY, normalized);
         } catch (_e) {}
-        applyTheme(normalized, { propagate: true });
+        applyTheme(normalized, { propagate: true, userInitiated: Boolean(opts.userInitiated) });
         return normalized;
     }
 
     function toggleTheme() {
-        return setTheme(getCurrentTheme() === 'dark' ? 'light' : 'dark');
+        return setTheme(getCurrentTheme() === 'dark' ? 'light' : 'dark', { userInitiated: true });
     }
 
     // Áp dụng NGAY LẬP TỨC trước khi trình duyệt vẽ trang (0 FOUC)
@@ -184,10 +190,12 @@
         if (!data || typeof data !== 'object') return;
 
         if (data.type === 'VOUY_THEME_CHANGE' && (data.theme === 'dark' || data.theme === 'light')) {
-            if (data.saveLocal !== false) {
+            // Không ghi đè localStorage của vouy.io.vn khi đang ở chế độ Theo hệ thống (tránh kích hoạt sự kiện storage ngược lại)
+            const isMainVouy = Boolean(window.location && window.location.hostname === 'vouy.io.vn');
+            if (!isMainVouy && data.saveLocal !== false) {
                 try { localStorage.setItem(STORAGE_KEY, data.theme); } catch (_e) {}
             }
-            applyTheme(data.theme, { propagate: true });
+            applyTheme(data.theme, { propagate: true, userInitiated: false });
         } else if (data.type === 'VOUY_THEME_REQUEST') {
             try {
                 if (e.source && typeof e.source.postMessage === 'function') {
@@ -196,7 +204,7 @@
             } catch (_e) {}
         } else if (data.type === 'VOUY_THEME_FROM_CHILD' && (data.theme === 'dark' || data.theme === 'light') && isTrustedVouyOrigin(e.origin)) {
             try { localStorage.setItem(STORAGE_KEY, data.theme); } catch (_e) {}
-            applyTheme(data.theme, { propagate: false });
+            applyTheme(data.theme, { propagate: false, userInitiated: true });
             // Đồng bộ sang các iframe khác ngoài iframe vừa gửi
             document.querySelectorAll('iframe').forEach((frame) => {
                 try {
