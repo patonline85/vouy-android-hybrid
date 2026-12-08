@@ -3186,8 +3186,23 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             val isRepeatOne = st.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE
             fb.ivFullRepeatIcon.setImageResource(if (isRepeatOne) R.drawable.ic_repeat_one else R.drawable.ic_repeat_all)
             fb.tvFullRepeatLabel.text = if (isRepeatOne) "Lặp lại: Chính bài này" else "Lặp lại: Danh sách phát"
-            fb.btnFullRepeat.backgroundTintList = ColorStateList.valueOf(if (isRepeatOne) clayColor else pillBgColor)
-            val repeatFg = ColorStateList.valueOf(if (isRepeatOne) onClayColor else clayColor)
+            val density = resources.displayMetrics.density
+            val repeatBg = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 999f * density
+                if (isRepeatOne) {
+                    setColor(Color.parseColor(if (isCurrentThemeDark) "#A84D4D" else "#8C4A4A"))
+                    setStroke(
+                        (1.5f * density).toInt().coerceAtLeast(1),
+                        Color.parseColor(if (isCurrentThemeDark) "#F4D794" else "#6E3535")
+                    )
+                } else {
+                    setColor(pillBgColor)
+                }
+            }
+            fb.btnFullRepeat.background = repeatBg
+            fb.btnFullRepeat.backgroundTintList = null
+            val repeatFg = ColorStateList.valueOf(if (isRepeatOne) Color.WHITE else clayColor)
             fb.ivFullRepeatIcon.imageTintList = repeatFg
             fb.tvFullRepeatLabel.setTextColor(repeatFg)
 

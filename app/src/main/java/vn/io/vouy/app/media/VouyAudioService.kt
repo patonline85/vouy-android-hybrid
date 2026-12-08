@@ -112,6 +112,10 @@ class VouyAudioService : MediaSessionService() {
                 }
             }
 
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                refreshNotificationButtons()
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 persistCurrentPosition(exoPlayer)
                 // Khi đã phát xong bài số 9 của danh sách mới nhất và chuyển sang bài nối tiếp của danh mục CMS:
@@ -152,6 +156,7 @@ class VouyAudioService : MediaSessionService() {
                 val sessionCommands = base.availableSessionCommands.buildUpon()
                     .add(CMD_CYCLE_SLEEP_TIMER)
                     .add(CMD_SET_SLEEP_TIMER)
+                    .add(CMD_TOGGLE_REPEAT_MODE)
                     .add(CMD_STOP_AND_CLOSE)
                     .build()
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -175,6 +180,9 @@ class VouyAudioService : MediaSessionService() {
                         val minutes = args.getInt(EXTRA_SLEEP_MINUTES, 0)
                         applySleepTimerMinutes(minutes, showToast = false)
                     }
+                    ACTION_TOGGLE_REPEAT_MODE -> {
+                        toggleRepeatModeFromNotification()
+                    }
                     ACTION_STOP_AND_CLOSE -> {
                         stopPlaybackAndDismiss()
                     }
@@ -183,13 +191,12 @@ class VouyAudioService : MediaSessionService() {
             }
         }
 
+        player = exoPlayer
         mediaSession = MediaSession.Builder(this, exoPlayer)
             .setSessionActivity(sessionActivityIntent)
             .setCallback(sessionCallback)
             .setCustomLayout(buildCustomLayout())
             .build()
-
-        player = exoPlayer
     }
 
     @OptIn(UnstableApi::class)
@@ -206,14 +213,36 @@ class VouyAudioService : MediaSessionService() {
             .setSlots(CommandButton.SLOT_BACK_SECONDARY)
             .build()
 
-        val stopButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-            .setCustomIconResId(R.drawable.ic_close_notif)
-            .setDisplayName("Tắt hẳn")
-            .setSessionCommand(CMD_STOP_AND_CLOSE)
+        val isRepeatOne = player?.repeatMode == Player.REPEAT_MODE_ONE
+        val repeatButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(if (isRepeatOne) R.drawable.ic_repeat_one_notif else R.drawable.ic_repeat_all_notif)
+            .setDisplayName(if (isRepeatOne) "Lặp 1 bài" else "Lặp danh sách")
+            .setSessionCommand(CMD_TOGGLE_REPEAT_MODE)
             .setSlots(CommandButton.SLOT_FORWARD_SECONDARY)
             .build()
 
-        return ImmutableList.of(sleepButton, stopButton)
+        return ImmutableList.of(sleepButton, repeatButton)
+    }
+
+    private fun toggleRepeatModeFromNotification() {
+        val p = player ?: return
+        val next = if (p.repeatMode == Player.REPEAT_MODE_ONE) {
+            Player.REPEAT_MODE_ALL
+        } else {
+            Player.REPEAT_MODE_ONE
+        }
+        getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(PREF_REPEAT_MODE, next)
+            .apply()
+        p.repeatMode = next
+        refreshNotificationButtons()
+        val msg = if (next == Player.REPEAT_MODE_ONE) {
+            "Đang lặp lại 1 bài hiện tại"
+        } else {
+            "Đang lặp lại toàn danh sách phát"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
     private fun refreshNotificationButtons() {
@@ -328,10 +357,12 @@ class VouyAudioService : MediaSessionService() {
 
         const val ACTION_CYCLE_SLEEP_TIMER = "vn.io.vouy.app.media.CYCLE_SLEEP_TIMER"
         const val ACTION_SET_SLEEP_TIMER = "vn.io.vouy.app.media.SET_SLEEP_TIMER"
+        const val ACTION_TOGGLE_REPEAT_MODE = "vn.io.vouy.app.media.TOGGLE_REPEAT_MODE"
         const val ACTION_STOP_AND_CLOSE = "vn.io.vouy.app.media.STOP_AND_CLOSE"
 
         val CMD_CYCLE_SLEEP_TIMER: SessionCommand by lazy { SessionCommand(ACTION_CYCLE_SLEEP_TIMER, Bundle.EMPTY) }
         val CMD_SET_SLEEP_TIMER: SessionCommand by lazy { SessionCommand(ACTION_SET_SLEEP_TIMER, Bundle.EMPTY) }
+        val CMD_TOGGLE_REPEAT_MODE: SessionCommand by lazy { SessionCommand(ACTION_TOGGLE_REPEAT_MODE, Bundle.EMPTY) }
         val CMD_STOP_AND_CLOSE: SessionCommand by lazy { SessionCommand(ACTION_STOP_AND_CLOSE, Bundle.EMPTY) }
 
         private val SLEEP_PRESETS_MINUTES = intArrayOf(15, 30, 45, 60)
