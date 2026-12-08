@@ -179,7 +179,7 @@ class AudioPlayerController(
 
                 if (playSessionGen.get() != sessionGen) return@launch
                 mc.volume = 1.0f
-                mc.repeatMode = Player.REPEAT_MODE_ALL
+                mc.repeatMode = getSavedRepeatMode()
                 mc.setMediaItems(items, safeIndex, startPosMs)
                 mc.prepare()
                 mc.play()
@@ -282,7 +282,7 @@ class AudioPlayerController(
 
                 if (playSessionGen.get() != sessionGen) return@launch
                 mc.volume = 1.0f
-                mc.repeatMode = Player.REPEAT_MODE_ALL
+                mc.repeatMode = getSavedRepeatMode()
                 mc.setMediaItems(items, startIdx, startPosMs)
                 mc.prepare()
                 mc.play()
@@ -416,6 +416,26 @@ class AudioPlayerController(
         publishState()
     }
 
+    fun getSavedRepeatMode(): Int {
+        val saved = context.getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .getInt(VouyAudioService.PREF_REPEAT_MODE, Player.REPEAT_MODE_ALL)
+        return if (saved == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
+    }
+
+    fun toggleRepeatMode(): Int {
+        val current = controller?.repeatMode
+            ?.takeIf { it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL }
+            ?: getSavedRepeatMode()
+        val next = if (current == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_ONE
+        context.getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(VouyAudioService.PREF_REPEAT_MODE, next)
+            .apply()
+        controller?.repeatMode = next
+        publishState()
+        return next
+    }
+
     fun stopPlayback() {
         controller?.let { mc ->
             saveCurrentPositionAsync(mc)
@@ -445,6 +465,10 @@ class AudioPlayerController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            publishState()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
             publishState()
         }
 
@@ -548,6 +572,9 @@ class AudioPlayerController(
         val meta = item.mediaMetadata
         val endMs = VouyAudioService.sleepEndTimeMs.value
         val remainingSleep = if (endMs > 0L) (endMs - System.currentTimeMillis()).coerceAtLeast(0L) else 0L
+        val currentRepeat = mc.repeatMode
+            .takeIf { it == Player.REPEAT_MODE_ONE || it == Player.REPEAT_MODE_ALL }
+            ?: getSavedRepeatMode()
         _state.value = PlaybackUiState(
             hasTrack = true,
             isPlaying = mc.isPlaying,
@@ -558,7 +585,8 @@ class AudioPlayerController(
             durationMs = mc.duration.coerceAtLeast(0L),
             playbackSpeed = mc.playbackParameters.speed,
             sleepTimerRemainingMs = remainingSleep,
-            isOfflineSource = meta.extras?.getBoolean("is_offline", false) ?: false
+            isOfflineSource = meta.extras?.getBoolean("is_offline", false) ?: false,
+            repeatMode = currentRepeat
         )
     }
 }

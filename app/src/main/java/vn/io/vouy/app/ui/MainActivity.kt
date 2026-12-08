@@ -178,6 +178,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var currentWebRouteHost: String = "vouy.io.vn"
     private var isActivityResumed: Boolean = false
     private var isFullPlayerShowing: Boolean = false
+    private var fullPlayerSheet: BottomSheetDialog? = null
     private var lastToolAutoHideMs: Long = 0L
     private var lastSidebarHudState: Boolean? = null
     private var lastSidebarHudMs: Long = 0L
@@ -566,6 +567,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         mainHandler.removeCallbacksAndMessages(null)
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
+        runCatching { fullPlayerSheet?.dismiss() }
+        fullPlayerSheet = null
         audioController.release()
         binding.mainWebView.destroy()
         super.onDestroy()
@@ -3049,6 +3052,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     // Bug 3 fix: Trình phát Pháp Thoại toàn màn hình chuẩn Vô Úy đồng bộ 2 chiều với Trang Chủ, Radio, Blog & Thư Viện
     private fun showFullPlayerSheet() {
         if (isFinishing || isDestroyed) return
+        if (fullPlayerSheet?.isShowing == true || isFullPlayerShowing) return
         val initialState = audioController.state.value
         if (!initialState.hasTrack) return
 
@@ -3128,6 +3132,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         fb.btnFullNext.setOnClickListener { audioController.seekNext() }
         fb.btnFullSpeed.setOnClickListener { showSpeedDialog() }
         fb.btnFullTimer.setOnClickListener { showSleepTimerDialog() }
+        fb.btnFullRepeat.setOnClickListener {
+            val nextMode = audioController.toggleRepeatMode()
+            val msg = if (nextMode == androidx.media3.common.Player.REPEAT_MODE_ONE) {
+                "Đang lặp lại 1 bài hiện tại"
+            } else {
+                "Đang lặp lại toàn danh sách phát"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
         fb.btnFullOpenRadio.setOnClickListener {
             sheet.dismiss()
             if (offlineInterceptor.isNetworkAvailable()) {
@@ -3170,6 +3183,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 "Hẹn giờ"
             }
 
+            val isRepeatOne = st.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE
+            fb.ivFullRepeatIcon.setImageResource(if (isRepeatOne) R.drawable.ic_repeat_one else R.drawable.ic_repeat_all)
+            fb.tvFullRepeatLabel.text = if (isRepeatOne) "Lặp lại: Chính bài này" else "Lặp lại: Danh sách phát"
+            fb.btnFullRepeat.backgroundTintList = ColorStateList.valueOf(if (isRepeatOne) clayColor else pillBgColor)
+            val repeatFg = ColorStateList.valueOf(if (isRepeatOne) onClayColor else clayColor)
+            fb.ivFullRepeatIcon.imageTintList = repeatFg
+            fb.tvFullRepeatLabel.setTextColor(repeatFg)
+
             val dlInfo = allTracksCache.find { it.id == st.trackId }
             fb.btnFullDownload.text = when {
                 st.isOfflineSource || dlInfo?.status == DownloadStatus.COMPLETED -> "Đã tải ✓"
@@ -3187,6 +3208,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
         }
 
+        fullPlayerSheet = sheet
         isFullPlayerShowing = true
         syncZenVisualizerState()
         updateFullUi(initialState)
@@ -3211,10 +3233,19 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         sheet.setOnDismissListener {
             sheetJob.cancel()
+            if (fullPlayerSheet === sheet) {
+                fullPlayerSheet = null
+            }
             isFullPlayerShowing = false
             syncZenVisualizerState()
         }
-        runCatching { sheet.show() }
+        runCatching { sheet.show() }.onFailure {
+            if (fullPlayerSheet === sheet) {
+                fullPlayerSheet = null
+            }
+            isFullPlayerShowing = false
+            syncZenVisualizerState()
+        }
     }
 
     private fun showVisualizerStylePickerDialog(onUpdated: () -> Unit = {}) {

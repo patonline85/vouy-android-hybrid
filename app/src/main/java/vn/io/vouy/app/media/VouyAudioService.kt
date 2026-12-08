@@ -95,8 +95,14 @@ class VouyAudioService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
-        // Phát liên tục xoay vòng toàn danh sách (tách biệt hoàn toàn với Hẹn giờ tắt)
-        exoPlayer.repeatMode = Player.REPEAT_MODE_ALL
+        // Khôi phục chế độ lặp lại người dùng đã chọn (Lặp 1 bài hoặc Lặp danh sách phát; mặc định Lặp danh sách)
+        val savedRepeat = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .getInt(PREF_REPEAT_MODE, Player.REPEAT_MODE_ALL)
+        exoPlayer.repeatMode = if (savedRepeat == Player.REPEAT_MODE_ONE) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_ALL
+        }
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -315,6 +321,7 @@ class VouyAudioService : MediaSessionService() {
 
     companion object {
         const val MEDIA_CHANNEL_ID = "vouy_media_playback_v2"
+        const val PREF_REPEAT_MODE = "audio_repeat_mode"
         const val EXTRA_IS_LATEST_PREFIX = "is_latest_prefix"
         const val EXTRA_IS_CONTINUATION_ENTRY = "is_continuation_entry"
         const val EXTRA_SLEEP_MINUTES = "sleep_minutes"

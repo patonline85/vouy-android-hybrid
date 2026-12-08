@@ -87,7 +87,8 @@ data class PlaybackUiState(
     val durationMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val sleepTimerRemainingMs: Long = 0L,
-    val isOfflineSource: Boolean = false
+    val isOfflineSource: Boolean = false,
+    val repeatMode: Int = 2
 ) {
     fun toWebJson(): String = JSONObject().apply {
         put("hasTrack", hasTrack)
@@ -98,5 +99,6 @@ data class PlaybackUiState(
         put("currentTime", currentPositionMs / 1000.0)
         put("duration", durationMs / 1000.0)
         put("isOffline", isOfflineSource)
+        put("repeatMode", repeatMode)
     }.toString()
 }

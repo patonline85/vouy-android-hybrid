@@ -290,4 +290,38 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Nút chọn chế độ Lặp lại: Lặp danh sách phát / Lặp lại chính bài đang nghe -->
+    <LinearLayout
+        android:id="@+id/btnFullRepeat"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_pill_soft"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp">
+
+        <ImageView
+            android:id="@+id/ivFullRepeatIcon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginEnd="8dp"
+            android:contentDescription="Chế độ lặp lại"
+            android:src="@drawable/ic_repeat_all"
+            app:tint="@color/vouy_light_clay" />
+
+        <TextView
+            android:id="@+id/tvFullRepeatLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Lặp lại: Danh sách phát"
+            android:textColor="@color/vouy_light_clay"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
 </LinearLayout>
