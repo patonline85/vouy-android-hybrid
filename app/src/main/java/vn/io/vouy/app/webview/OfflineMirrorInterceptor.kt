@@ -49,6 +49,9 @@ class OfflineMirrorInterceptor(
 
         // 3. Khi OFFLINE -> phục vụ đầy đủ Trang Chủ từ Snapshot / APK Bundle
         if (host == "vouy.io.vn") {
+            if (path == "/zen-visualizer.js") {
+                return buildResponse("application/javascript", ByteArrayInputStream(ByteArray(0)))
+            }
             val mappedFile = when (path) {
                 "/", "/index.html" -> "index.html"
                 "/vouy-theme.css" -> "vouy-theme.css"

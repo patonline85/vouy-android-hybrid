@@ -67,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -147,8 +148,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var currentSearchQuery: String = ""
     private var isLibraryVisible: Boolean = false
     private var isBottomMenuHidden: Boolean = false
+    @Volatile
     private var isCurrentThemeDark: Boolean = false
-    private var lastNativeThemeSyncMs: Long = 0L
+    @Volatile
+    private var cachedThemePreference: String = THEME_SYSTEM
     private val clipboardResults = ConcurrentHashMap<String, String>()
     private val pendingClipboardReqIds = mutableListOf<String>()
     private var isClipboardPromptVisible = false
@@ -358,6 +361,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         audioController.connect()
 
+        // Khởi tạo sớm trạng thái Sáng / Tối trước khi cấu hình WebView để DOCUMENT_START đọc chính xác 100% từ khung hình 0
+        cachedThemePreference = getSavedThemePreference()
+        isCurrentThemeDark = resolveEffectiveDark(cachedThemePreference)
+
         setupEdgeToEdgeInsets()
         setupTopUpdateBanner()
         setupWebView()
@@ -370,8 +377,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         VouyFirebaseMessagingService.syncTopicSubscriptions(this)
 
         // Đồng bộ màu Native ngay theo chế độ Hệ thống / Sáng / Tối đã lưu
-        val savedThemePref = getSavedThemePreference()
-        applyLiveNativeTheme(resolveEffectiveDark(savedThemePref))
+        applyLiveNativeTheme(isCurrentThemeDark)
 
         handleIncomingIntent(intent, isInitialLaunch = true)
 
@@ -617,6 +623,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             // B24: Chặn trộn nội dung HTTP không an toàn trên trang HTTPS
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = "$userAgentString VouyAndroidApp/2.3"
+        }
+
+        // Khóa chế độ tự động đảo màu ngầm của Android 10-15 / MIUI / OneUI để bảng màu Sáng/Tối Vô Úy luôn đồng nhất tuyệt đối
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(wv.settings, false)
+        }
+        @Suppress("DEPRECATION")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+            WebSettingsCompat.setForceDark(wv.settings, WebSettingsCompat.FORCE_DARK_OFF)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -904,8 +919,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.bottomNav.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.nav_home -> {
-                    setLibraryVisible(false)
-                    callWebNavigation("home", "", "Trang Chủ")
+                    switchToWebTab("home", "", "Trang Chủ")
                     true
                 }
                 R.id.nav_radio -> {
@@ -915,14 +929,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         binding.bottomNav.post { binding.bottomNav.selectedItemId = R.id.nav_library }
                         true
                     } else {
-                        setLibraryVisible(false)
-                        callWebNavigation("eco", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
+                        switchToWebTab("eco", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
                         true
                     }
                 }
                 R.id.nav_blog -> {
-                    setLibraryVisible(false)
-                    callWebNavigation("eco", "https://blog.vouy.io.vn/", "Vô Úy Blog")
+                    switchToWebTab("eco", "https://blog.vouy.io.vn/", "Vô Úy Blog")
                     true
                 }
                 R.id.nav_practice -> {
@@ -937,12 +949,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }
         }
 
-        // B15: Bấm lại tab đang chọn -> cuộn lên đầu hoặc tải lại trang gốc của tab
+        // B15: Bấm lại tab đang chọn -> chỉ cuộn lên đầu nếu thực sự đang ở sẵn Trang Chủ; nếu quay về từ Tu Học / Công cụ thì giữ nguyên vị trí đọc
         binding.bottomNav.setOnItemReselectedListener { item ->
             when (item.itemId) {
                 R.id.nav_home -> {
-                    setLibraryVisible(false)
-                    callWebNavigation("home", "", "Trang Chủ")
+                    val alreadyOnHome = !isLibraryVisible && currentWebRouteMode == "home"
+                    if (alreadyOnHome) {
+                        callWebNavigation("home_top", "", "Trang Chủ")
+                    } else {
+                        switchToWebTab("home", "", "Trang Chủ")
+                    }
                 }
                 R.id.nav_radio -> {
                     if (!offlineInterceptor.isNetworkAvailable()) {
@@ -950,13 +966,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         setLibraryVisible(true)
                         binding.bottomNav.post { binding.bottomNav.selectedItemId = R.id.nav_library }
                     } else {
-                        setLibraryVisible(false)
-                        callWebNavigation("eco_reload", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
+                        switchToWebTab("eco_reload", "https://radio.vouy.io.vn/", "Nghe Pháp Thoại")
                     }
                 }
                 R.id.nav_blog -> {
-                    setLibraryVisible(false)
-                    callWebNavigation("eco_reload", "https://blog.vouy.io.vn/", "Vô Úy Blog")
+                    switchToWebTab("eco_reload", "https://blog.vouy.io.vn/", "Vô Úy Blog")
                 }
                 R.id.nav_practice -> showPracticeBottomSheet()
                 R.id.nav_library -> binding.libraryPanel.rvDownloadedTracks.smoothScrollToPosition(0)
@@ -1010,21 +1024,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
         sheetBinding.cardPracticeNiemKinh.setOnClickListener {
             sheet.dismiss()
-            setLibraryVisible(false)
             binding.bottomNav.menu.findItem(R.id.nav_practice)?.isChecked = true
-            callWebNavigation("eco", "https://niemkinh.vouy.io.vn/", "Tiện Ích Niệm Kinh")
+            switchToWebTab("eco", "https://niemkinh.vouy.io.vn/", "Tiện Ích Niệm Kinh")
         }
         sheetBinding.cardPracticeLich.setOnClickListener {
             sheet.dismiss()
-            setLibraryVisible(false)
             binding.bottomNav.menu.findItem(R.id.nav_practice)?.isChecked = true
-            callWebNavigation("eco", "https://lich.vouy.io.vn/", "Lịch Âm Lễ Phật")
+            switchToWebTab("eco", "https://lich.vouy.io.vn/", "Lịch Âm Lễ Phật")
         }
         sheetBinding.cardPracticeKinhVan.setOnClickListener {
             sheet.dismiss()
-            setLibraryVisible(false)
             binding.bottomNav.menu.findItem(R.id.nav_practice)?.isChecked = true
-            callWebNavigation("eco", "https://k.vouy.io.vn/", "Kinh Văn Phật Giáo")
+            switchToWebTab("eco", "https://k.vouy.io.vn/", "Kinh Văn Phật Giáo")
         }
         runCatching { sheet.show() }
     }
@@ -3610,9 +3621,29 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.offlineBanner.visibility = if (isOffline) View.VISIBLE else View.GONE
     }
 
+    // Chuyển từ màn hình Thư Viện Native sang Tab Web mượt mà: đợi WebView lật đúng khung DOM xong mới ẩn Thư Viện để không bao giờ chớp khung cũ
+    private fun switchToWebTab(action: String, url: String, title: String) {
+        if (!isLibraryVisible) {
+            callWebNavigation(action, url, title)
+            return
+        }
+        var revealed = false
+        val revealTask = Runnable {
+            if (!revealed && !isFinishing && !isDestroyed) {
+                revealed = true
+                setLibraryVisible(false)
+            }
+        }
+        mainHandler.postDelayed(revealTask, 90L)
+        callWebNavigation(action, url, title) {
+            mainHandler.removeCallbacks(revealTask)
+            revealTask.run()
+        }
+    }
+
     // A6: Hàng đợi điều hướng đảm bảo bấm bất kỳ tab nào (kể cả Kinh Văn k.vouy.io.vn) không bao giờ bị nuốt
-    private fun callWebNavigation(action: String, url: String, title: String) {
-        if (action == "home") {
+    private fun callWebNavigation(action: String, url: String, title: String, onDispatched: (() -> Unit)? = null) {
+        if (action == "home" || action == "home_top") {
             currentWebRouteMode = "home"
             currentWebRouteHost = "vouy.io.vn"
             syncZenVisualizerState()
@@ -3626,6 +3657,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         if (!isBridgeReady) {
             pendingNavCommand = Triple(action, url, title)
+            onDispatched?.invoke()
             mainHandler.postDelayed({
                 val queued = pendingNavCommand ?: return@postDelayed
                 if (queued.first == action && queued.second == url) {
@@ -3635,10 +3667,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             }, 1500L)
             return
         }
-        executeWebNavigationJs(action, url, title)
+        executeWebNavigationJs(action, url, title, onDispatched)
     }
 
-    private fun executeWebNavigationJs(action: String, url: String, title: String) {
+    private fun executeWebNavigationJs(action: String, url: String, title: String, onDispatched: (() -> Unit)? = null) {
         val qAction = JSONObject.quote(action)
         val qUrl = JSONObject.quote(url)
         val qTitle = JSONObject.quote(title)
@@ -3653,6 +3685,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     null
                 )
             }
+            onDispatched?.invoke()
         }
     }
 
@@ -3938,11 +3971,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     // BridgeCallbacks
     // =========================================================================
 
-    private fun getSavedThemePreference(): String =
-        getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+    private fun getSavedThemePreference(): String {
+        val pref = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
             .getString("theme_mode", THEME_SYSTEM)
             ?.takeIf { it == THEME_SYSTEM || it == THEME_LIGHT || it == THEME_DARK }
             ?: THEME_SYSTEM
+        cachedThemePreference = pref
+        return pref
+    }
+
+    override fun onGetResolvedTheme(): String = if (isCurrentThemeDark) "dark" else "light"
+
+    override fun onGetThemePreference(): String = cachedThemePreference
 
     private fun isSystemDarkMode(config: Configuration = resources.configuration): Boolean =
         (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -3955,24 +3995,34 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
 
     private fun syncThemeToWeb(prefMode: String, targetDark: Boolean) {
-        lastNativeThemeSyncMs = System.currentTimeMillis()
         val resolved = if (targetDark) "dark" else "light"
         val js = """
             (function(){
+                var applied = false;
                 if (window.__VOUY_APPLY_NATIVE_THEME__) {
-                    window.__VOUY_APPLY_NATIVE_THEME__('$prefMode', '$resolved');
-                    return;
+                    applied = Boolean(window.__VOUY_APPLY_NATIVE_THEME__('$prefMode', '$resolved'));
+                }
+                if (!applied) {
+                    try {
+                        if ('$prefMode' === 'system') {
+                            try { localStorage.removeItem('theme'); } catch(_e){}
+                            if (window.VouyTheme && typeof window.VouyTheme.apply === 'function') {
+                                window.VouyTheme.apply('$resolved', { propagate: true });
+                                applied = true;
+                            }
+                        } else if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
+                            window.VouyTheme.set('$resolved');
+                            applied = true;
+                        }
+                    } catch(_e){}
                 }
                 try {
-                    if ('$prefMode' === 'system') {
-                        try { localStorage.removeItem('theme'); } catch(_e){}
-                        if (window.VouyTheme && typeof window.VouyTheme.apply === 'function') {
-                            window.VouyTheme.apply('$resolved', { propagate: true });
-                            return;
-                        }
-                    }
-                    if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
-                        window.VouyTheme.set('$resolved');
+                    if (window.VouyTheme && typeof window.VouyTheme.syncIframes === 'function') {
+                        window.VouyTheme.syncIframes('$resolved');
+                    } else {
+                        document.querySelectorAll('iframe').forEach(function(f){
+                            try { f.contentWindow && f.contentWindow.postMessage({ type: 'VOUY_THEME_CHANGE', theme: '$resolved' }, '*'); } catch(_e){}
+                        });
                     }
                 } catch(_e){}
             })();
@@ -3982,6 +4032,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun applyUserThemePreference(prefMode: String, syncWeb: Boolean = true) {
         val cleanPref = prefMode.takeIf { it == THEME_SYSTEM || it == THEME_LIGHT || it == THEME_DARK } ?: THEME_SYSTEM
+        cachedThemePreference = cleanPref
         getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
             .edit()
             .putString("theme_mode", cleanPref)
@@ -4012,21 +4063,24 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     override fun onThemeChanged(mode: String) {
         runOnUiThread {
-            if (System.currentTimeMillis() - lastNativeThemeSyncMs < 1000L) return@runOnUiThread
             if (!isBridgeReady && getSavedThemePreference() == THEME_SYSTEM) {
                 val osDark = isSystemDarkMode()
-                applyLiveNativeTheme(osDark)
+                if (isCurrentThemeDark != osDark) applyLiveNativeTheme(osDark)
                 syncThemeToWeb(THEME_SYSTEM, osDark)
                 return@runOnUiThread
             }
             val isDark = mode == "dark"
             val newPref = if (isDark) THEME_DARK else THEME_LIGHT
+            cachedThemePreference = newPref
             getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
                 .edit()
                 .putString("theme_mode", newPref)
                 .apply()
-            applyLiveNativeTheme(isDark)
+            if (isCurrentThemeDark != isDark) {
+                applyLiveNativeTheme(isDark)
+            }
             refreshActiveSheets()
+            syncThemeToWeb(newPref, isDark)
         }
     }
 

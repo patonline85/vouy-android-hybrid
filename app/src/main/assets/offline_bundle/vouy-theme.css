@@ -112,6 +112,8 @@ html[data-theme="dark"] body.bg-stone-100,
 html[data-theme="dark"] #main-content-wrapper,
 html[data-theme="dark"] #home-view,
 html[data-theme="dark"] #content-frame,
+html[data-theme="dark"] #radio-frame,
+html[data-theme="dark"] #radio-frame.radio-frame-visible,
 html[data-theme="dark"] .studio-frame {
     background-color: #1E1919 !important;
 }

@@ -8,11 +8,17 @@
     if (window.__VOUY_THEME_LOADED__) return;
     window.__VOUY_THEME_LOADED__ = true;
 
-    const THEME_CSS_VERSION = '20261130c';
+    const THEME_CSS_VERSION = '20261208a';
     const THEME_CSS_HREF = '/vouy-theme.css?v=' + THEME_CSS_VERSION;
     const STORAGE_KEY = 'theme'; // Đồng nhất hoàn toàn với Radio Vô Úy (localStorage.theme)
 
     function getStoredTheme() {
+        try {
+            if (window.VouyNative && typeof window.VouyNative.getResolvedTheme === 'function') {
+                const nativeMode = window.VouyNative.getResolvedTheme();
+                if (nativeMode === 'dark' || nativeMode === 'light') return nativeMode;
+            }
+        } catch (_e) {}
         try {
             const saved = localStorage.getItem(STORAGE_KEY);
             if (saved === 'dark' || saved === 'light') return saved;
@@ -64,8 +70,9 @@
         });
     }
 
-    function syncIframes(mode) {
-        const targetMode = mode || getCurrentTheme();
+    let iframeResyncTimer = null;
+
+    function postThemeToFrames(targetMode) {
         const frames = document.querySelectorAll('iframe');
         frames.forEach((frame) => {
             try {
@@ -74,6 +81,15 @@
                 }
             } catch (_e) {}
         });
+    }
+
+    function syncIframes(mode) {
+        const targetMode = mode || getCurrentTheme();
+        postThemeToFrames(targetMode);
+        clearTimeout(iframeResyncTimer);
+        iframeResyncTimer = setTimeout(() => {
+            postThemeToFrames(getCurrentTheme());
+        }, 140);
     }
 
     function getCurrentTheme() {
@@ -99,8 +115,10 @@
             root.style.backgroundColor = '';
         }
 
-        if (document.readyState !== 'loading') {
+        if (document.head) {
             ensureStylesheet();
+        }
+        if (document.readyState !== 'loading') {
             updateButtons(isDark ? 'dark' : 'light');
         }
         updateMetaThemeColor(isDark ? 'dark' : 'light');
@@ -166,6 +184,9 @@
         if (!data || typeof data !== 'object') return;
 
         if (data.type === 'VOUY_THEME_CHANGE' && (data.theme === 'dark' || data.theme === 'light')) {
+            if (data.saveLocal !== false) {
+                try { localStorage.setItem(STORAGE_KEY, data.theme); } catch (_e) {}
+            }
             applyTheme(data.theme, { propagate: true });
         } else if (data.type === 'VOUY_THEME_REQUEST') {
             try {

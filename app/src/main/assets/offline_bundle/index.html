@@ -28,8 +28,10 @@
 	<meta name="apple-mobile-web-app-title" content="Vô Úy">
 	<link rel="apple-touch-icon" href="/logo.png?v=3">
 	<link rel="icon" href="logo.png" type="image/png">
-	<script src="/vouy-theme.js?v=20261130c"></script>
-	<script src="/android-bridge.js?v=20261206a"></script>
+	<script src="/vouy-theme.js?v=20261208a"></script>
+	<link id="vouy-theme-css" rel="stylesheet" href="/vouy-theme.css?v=20261208a">
+	<script src="/android-bridge.js?v=20261208a"></script>
+	<script src="/zen-visualizer.js?v=20261207a"></script>
 	<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TDCZWXMH"></script>
 	<script>
 	  window.dataLayer = window.dataLayer || [];
@@ -100,25 +102,50 @@
             flex: 1;
             min-height: 0;
             border: none; display: block;
-            background: white;
+            background-color: #F9F7F2;
         }
 
-        /* Iframe Radio giữ chạy ngầm khi chuyển về Trang Chủ / Blog / Công cụ */
+        html.dark #content-frame,
+        html[data-theme="dark"] #content-frame,
+        html.dark #radio-frame,
+        html[data-theme="dark"] #radio-frame,
+        html.dark #radio-frame.radio-frame-visible,
+        html[data-theme="dark"] #radio-frame.radio-frame-visible {
+            background-color: #1E1919 !important;
+        }
+
+        /* Iframe Radio giữ nguyên kích thước khung nhìn khi chạy ngầm để chuyển tab tức thì 0ms, KHÔNG chớp trắng */
         #radio-frame.radio-frame-bg {
-            position: fixed;
-            left: -9999px;
+            position: absolute;
             top: 0;
-            width: 1px;
-            height: 1px;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            width: 100%;
+            height: 100%;
+            visibility: hidden;
             opacity: 0;
             pointer-events: none;
             border: none;
             z-index: -1;
+            background-color: inherit;
+        }
+
+        /* Giữ nguyên hộp bố cục & vị trí cuộn của Trang Chủ khi chuyển qua các tab khác */
+        #home-view.hidden {
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            bottom: 0 !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            z-index: -2 !important;
         }
 
         #content-frame.hidden,
         #radio-frame.hidden,
-        #home-view.hidden,
         #eco-topbar.hidden,
         #lotus-mini-player.hidden,
         #btn-pwa-install.hidden,
@@ -1669,6 +1696,32 @@
         const ecoTopbar = document.getElementById('eco-topbar');
         const ecoLoadingBar = document.getElementById('eco-loading-bar');
         const ecoOpenExternal = document.getElementById('eco-open-external');
+        const homeScrollArea = document.querySelector('.home-scroll-area');
+        let savedHomeScrollTop = 0;
+        if (homeScrollArea) {
+            homeScrollArea.addEventListener('scroll', () => {
+                if (homeView && !homeView.classList.contains('hidden')) {
+                    savedHomeScrollTop = homeScrollArea.scrollTop;
+                }
+            }, { passive: true });
+        }
+        function rememberHomeScrollPosition() {
+            if (homeScrollArea && homeView && !homeView.classList.contains('hidden')) {
+                savedHomeScrollTop = homeScrollArea.scrollTop;
+            }
+        }
+        function restoreHomeScrollPosition() {
+            if (!homeScrollArea) return;
+            const targetTop = savedHomeScrollTop;
+            if (Math.abs(homeScrollArea.scrollTop - targetTop) > 1) {
+                homeScrollArea.scrollTop = targetTop;
+            }
+            requestAnimationFrame(() => {
+                if (homeView && !homeView.classList.contains('hidden') && Math.abs(homeScrollArea.scrollTop - targetTop) > 1) {
+                    homeScrollArea.scrollTop = targetTop;
+                }
+            });
+        }
         let currentEcoUrl = '';
         let isEcoMode = false;
         let isRadioFrameForeground = false;
@@ -1687,6 +1740,7 @@
         function setEcoTopbarVisible(visible) {
             if (ecoTopbar) ecoTopbar.classList.toggle('hidden', !visible);
             if (mainContentWrapper) mainContentWrapper.classList.toggle('has-eco-topbar', Boolean(visible));
+            if (window.__vouyZenViz) window.__vouyZenViz.updatePosition();
         }
 
         function sendRadioFrameCmd(cmd, extra = {}) {
@@ -1738,6 +1792,7 @@
         function showHomeView(fromPopState = false) {
             const wasToolFrame = Boolean(contentFrame && contentFrame.dataset.frameMode === 'tool');
             if (homeView) homeView.classList.remove('hidden');
+            restoreHomeScrollPosition();
             if (contentFrame) {
                 contentFrame.classList.add('hidden');
                 // Giải phóng hẳn iframe quản trị / công cụ sidebar khi chủ động về Trang Chủ để tránh văng ngược hoặc chạy ngầm
@@ -1783,6 +1838,7 @@
             isEcoMode = true;
             currentEcoUrl = url;
 
+            rememberHomeScrollPosition();
             if (homeView) homeView.classList.add('hidden');
             setEcoTopbarVisible(true);
             if (ecoOpenExternal) ecoOpenExternal.href = url;
@@ -1883,6 +1939,7 @@
                 }
             } catch (e) {}
 
+            if (window.VouyTheme) window.VouyTheme.syncIframes();
             if (window.VouyLotusPlayer) window.VouyLotusPlayer.syncVisibility();
             try {
                 const h = new URL(url).hostname.toLowerCase();
@@ -1992,6 +2049,7 @@
             // Xóa key cũ của app con để tránh tự gọi auth trước khi trang chủ gắn token
             localStorage.removeItem('user_email');
             localStorage.removeItem('user_password');
+            rememberHomeScrollPosition();
             if (homeView) homeView.classList.add('hidden');
             if (contentFrame) {
                 contentFrame.dataset.frameMode = 'tool';
@@ -1999,6 +2057,7 @@
                 contentFrame.classList.remove('hidden');
                 contentFrame.src = pageUrl;
             }
+            if (window.VouyTheme) window.VouyTheme.syncIframes();
             if (window.VouyLotusPlayer) window.VouyLotusPlayer.syncVisibility();
             window.dispatchEvent(new CustomEvent('vouy:route-change', { detail: { host: 'vouy.io.vn', mode: 'tool', url: pageUrl } }));
         }
@@ -2966,6 +3025,33 @@
             const bgAudio = document.getElementById('vouy-bg-audio');
             if (!root || !bgAudio) return;
 
+            // Hiệu ứng Liên Hoa Tỏa Sáng (Kiểu 1) trên Web/PWA (tự ẩn hoàn toàn trong App Android Vô Úy)
+            const vouyZenViz = (window.VouyZenVisualizer && typeof window.VouyZenVisualizer.create === 'function')
+                ? window.VouyZenVisualizer.create({
+                    audio: bgAudio,
+                    container: mainContentWrapper || document.body,
+                    position: 'absolute',
+                    zIndex: 25,
+                    topOffset: () => {
+                        if (ecoTopbar && !ecoTopbar.classList.contains('hidden')) {
+                            const rect = ecoTopbar.getBoundingClientRect();
+                            return Math.round(rect.height || 48);
+                        }
+                        return 0;
+                    },
+                    receiveParentSpectrum: true
+                })
+                : null;
+            if (vouyZenViz) {
+                window.__vouyZenViz = vouyZenViz;
+                window.addEventListener('vouy:route-change', (ev) => {
+                    const d = (ev && ev.detail) || {};
+                    const shouldDim = d.host === 'blog.vouy.io.vn' || d.mode === 'tool';
+                    vouyZenViz.setDimmed(shouldDim);
+                    vouyZenViz.updatePosition();
+                });
+            }
+
             const RING_CIRCUMFERENCE = 2 * Math.PI * 20; // r = 20 -> 125.6637
             let activeSource = 'none'; // 'none' | 'native' | 'iframe'
             let nativePlaylist = [];
@@ -3096,6 +3182,9 @@
                         : 'Pháp thoại đang phát';
                 }
                 updateProgressRing(st.currentTime, st.duration);
+                if (vouyZenViz) {
+                    vouyZenViz.setExternalPlaying(st.activeSource === 'iframe' && st.isPlaying);
+                }
                 syncVisibility();
                 emitPlaybackChange();
             }

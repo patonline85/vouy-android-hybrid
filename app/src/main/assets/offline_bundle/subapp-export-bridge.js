@@ -18,6 +18,61 @@
     window.__VOUY_SUBAPP_EXPORT_HOOKED__ = true;
     window.__VOUY_BLOB_HOOKED__ = true;
 
+    // 0. ĐỒNG BỘ CHẾ ĐỘ SÁNG / TỐI NGAY TẠI DOCUMENT_START CHO MỌI KHUNG (*.vouy.io.vn & iframe lồng)
+    // Khắc phục triệt để:
+    //  - Chớp trắng khi mở Radio / Blog / Tu Học ở Chế độ Tối.
+    //  - Lệch chế độ Sáng / Tối giữa các tab khác tên miền (localStorage riêng từng miền) khi chuyển qua lại nhiều lần.
+    (function syncSubappThemeAtDocumentStart() {
+        try {
+            if (typeof native.getResolvedTheme !== 'function') return;
+            const resolved = native.getResolvedTheme() === 'dark' ? 'dark' : 'light';
+            const pref = (typeof native.getThemePreference === 'function') ? native.getThemePreference() : resolved;
+            const isDark = resolved === 'dark';
+            const isMainVouyOrigin = Boolean(window.location && window.location.hostname === 'vouy.io.vn');
+
+            try {
+                if (isMainVouyOrigin && pref === 'system') {
+                    localStorage.removeItem('theme');
+                } else {
+                    localStorage.setItem('theme', resolved);
+                }
+            } catch (_e) {}
+
+            const root = document.documentElement;
+            if (root) {
+                root.classList.toggle('dark', isDark);
+                root.classList.toggle('light', !isDark);
+                root.setAttribute('data-theme', resolved);
+                root.style.colorScheme = resolved;
+                root.style.backgroundColor = isDark ? '#1E1919' : '#F9F7F2';
+            }
+
+            // Nếu người dùng bấm nút đổi Sáng/Tối trực tiếp bên trong bất kỳ ứng dụng con nào (Radio, Blog, Lịch, Niệm Kinh),
+            // đồng bộ thẳng lên Native ngay lập tức mà không sợ bị lỡ nhịp postMessage.
+            if (window !== window.top && typeof native.onThemeChanged === 'function') {
+                window.addEventListener('message', (ev) => {
+                    const d = ev && ev.data;
+                    if (d && d.type === 'VOUY_THEME_CHANGE' && (d.theme === 'dark' || d.theme === 'light')) {
+                        try { localStorage.setItem('theme', d.theme); } catch (_e) {}
+                    }
+                });
+                document.addEventListener('click', (ev) => {
+                    const target = ev.target && ev.target.closest
+                        ? ev.target.closest('[data-blogx-theme-toggle],[data-lich-theme-toggle],[data-vouy-theme-toggle],#theme-toggle-btn,button[onclick*="toggleTheme"],button[onclick*="toggleBlogxTheme"],button[onclick*="toggleLichTheme"],button[onclick*="toggleNiemKinhTheme"]')
+                        : null;
+                    if (!target) return;
+                    setTimeout(() => {
+                        try {
+                            const r = document.documentElement;
+                            const nextMode = (r && (r.getAttribute('data-theme') === 'dark' || r.classList.contains('dark'))) ? 'dark' : 'light';
+                            native.onThemeChanged(nextMode);
+                        } catch (_e) {}
+                    }, 0);
+                }, false);
+            }
+        } catch (_e) {}
+    })();
+
     const CHUNK_SIZE = 512 * 1024;
     const activeUrlExports = new Set();
     const blobRegistry = new Map();

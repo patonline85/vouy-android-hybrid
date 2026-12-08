@@ -23,6 +23,8 @@ class VouyAndroidBridge(
     interface BridgeCallbacks {
         fun onBridgeReady()
         fun onThemeChanged(mode: String)
+        fun onGetResolvedTheme(): String
+        fun onGetThemePreference(): String
         fun onPlayAudioTrack(track: AudioTrack, playlist: List<AudioTrack>, queueMode: String = "")
         fun onToggleAudioPlayback()
         fun onPauseAudioPlayback()
@@ -87,6 +89,16 @@ class VouyAndroidBridge(
     fun onThemeChanged(mode: String) {
         if (!isTrustedOrigin()) return
         callbacks.onThemeChanged(if (mode == "dark") "dark" else "light")
+    }
+
+    @JavascriptInterface
+    fun getResolvedTheme(): String {
+        return callbacks.onGetResolvedTheme()
+    }
+
+    @JavascriptInterface
+    fun getThemePreference(): String {
+        return callbacks.onGetThemePreference()
     }
 
     @JavascriptInterface

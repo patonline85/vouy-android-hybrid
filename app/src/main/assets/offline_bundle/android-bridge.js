@@ -31,7 +31,8 @@
         html.is-android-app #android-app-invite-modal,
         html.is-android-app #lotus-mini-player,
         html.is-android-app #eco-topbar,
-        html.is-android-app #assistive-btn {
+        html.is-android-app #assistive-btn,
+        html.is-android-app #vouy-zen-visualizer {
             display: none !important;
         }
         html.is-android-app #home-theme-btn {
@@ -107,19 +108,34 @@
         return null; // Chưa xác định -> tuyệt đối KHÔNG tự đoán thành 'light'
     }
 
-    let suppressNativeThemeEchoUntil = 0;
+    let isApplyingNativeTheme = false;
 
     function notifyNativeTheme(mode) {
         if (mode !== 'dark' && mode !== 'light') return;
-        if (Date.now() < suppressNativeThemeEchoUntil) return;
+        if (isApplyingNativeTheme) return;
         try {
             native.onThemeChanged?.(mode);
         } catch (_e) {}
     }
 
+    function applyFallbackRootTheme(prefMode, target) {
+        const isDark = target === 'dark';
+        const root = document.documentElement;
+        if (!root) return;
+        try {
+            if (prefMode === 'system') localStorage.removeItem('theme');
+            else localStorage.setItem('theme', target);
+        } catch (_e) {}
+        root.classList.toggle('dark', isDark);
+        root.classList.toggle('light', !isDark);
+        root.setAttribute('data-theme', target);
+        root.style.colorScheme = target;
+        root.style.backgroundColor = isDark ? '#1E1919' : '';
+    }
+
     window.__VOUY_APPLY_NATIVE_THEME__ = function (prefMode, resolvedMode) {
         const target = resolvedMode === 'dark' ? 'dark' : 'light';
-        suppressNativeThemeEchoUntil = Date.now() + 900;
+        isApplyingNativeTheme = true;
         try {
             if (prefMode === 'system') {
                 try { localStorage.removeItem('theme'); } catch (_e) {}
@@ -127,17 +143,33 @@
                     window.VouyTheme.apply(target, { propagate: true });
                     return true;
                 }
+                applyFallbackRootTheme('system', target);
+                return true;
             }
             if (window.VouyTheme && typeof window.VouyTheme.set === 'function') {
                 window.VouyTheme.set(target);
                 return true;
             }
-        } catch (_e) {}
-        return false;
+            applyFallbackRootTheme(target, target);
+            return true;
+        } catch (_e) {
+            return false;
+        } finally {
+            isApplyingNativeTheme = false;
+        }
     };
 
+    // Đồng bộ ngay từ khung hình đầu tiên (DOCUMENT_START) với trạng thái Native chuẩn xác
+    try {
+        if (typeof native.getResolvedTheme === 'function') {
+            const initResolved = native.getResolvedTheme() === 'dark' ? 'dark' : 'light';
+            const initPref = (typeof native.getThemePreference === 'function') ? native.getThemePreference() : initResolved;
+            window.__VOUY_APPLY_NATIVE_THEME__(initPref, initResolved);
+        }
+    } catch (_e) {}
+
     window.addEventListener('vouy:theme-change', (ev) => {
-        if (Date.now() < suppressNativeThemeEchoUntil) return;
+        if (isApplyingNativeTheme) return;
         const m = ev?.detail?.theme || resolveConfirmedWebTheme();
         if (m) notifyNativeTheme(m);
     });
@@ -764,6 +796,12 @@
     window.__VOUY_NAVIGATE_FROM_NATIVE__ = function (action, url, title) {
         try {
             if (action === 'home') {
+                currentRouteMode = 'home';
+                notifyWorkspaceMode('home', 'home');
+                if (typeof showHomeView === 'function') showHomeView();
+                return true;
+            }
+            if (action === 'home_top') {
                 currentRouteMode = 'home';
                 notifyWorkspaceMode('home', 'home');
                 if (typeof showHomeView === 'function') showHomeView();
