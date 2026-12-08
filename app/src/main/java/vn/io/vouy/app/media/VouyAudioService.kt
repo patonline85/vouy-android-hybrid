@@ -323,9 +323,9 @@ class VouyAudioService : MediaSessionService() {
         const val ACTION_SET_SLEEP_TIMER = "vn.io.vouy.app.media.SET_SLEEP_TIMER"
         const val ACTION_STOP_AND_CLOSE = "vn.io.vouy.app.media.STOP_AND_CLOSE"
 
-        val CMD_CYCLE_SLEEP_TIMER = SessionCommand(ACTION_CYCLE_SLEEP_TIMER, Bundle.EMPTY)
-        val CMD_SET_SLEEP_TIMER = SessionCommand(ACTION_SET_SLEEP_TIMER, Bundle.EMPTY)
-        val CMD_STOP_AND_CLOSE = SessionCommand(ACTION_STOP_AND_CLOSE, Bundle.EMPTY)
+        val CMD_CYCLE_SLEEP_TIMER: SessionCommand by lazy { SessionCommand(ACTION_CYCLE_SLEEP_TIMER, Bundle.EMPTY) }
+        val CMD_SET_SLEEP_TIMER: SessionCommand by lazy { SessionCommand(ACTION_SET_SLEEP_TIMER, Bundle.EMPTY) }
+        val CMD_STOP_AND_CLOSE: SessionCommand by lazy { SessionCommand(ACTION_STOP_AND_CLOSE, Bundle.EMPTY) }
 
         private val SLEEP_PRESETS_MINUTES = intArrayOf(15, 30, 45, 60)
 
