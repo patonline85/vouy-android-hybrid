@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,9 +45,8 @@ class AudioPlayerController(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var tickerJob: Job? = null
-    private var sleepTimerJob: Job? = null
+    private var sleepTimerObserverJob: Job? = null
     private var continuationJob: Job? = null
-    private var sleepEndTimeMs: Long = 0L
     private var pendingAction: (() -> Unit)? = null
     private val currentTracksMap = ConcurrentHashMap<String, AudioTrack>()
     private val retriedRemoteIds = mutableSetOf<String>()
@@ -56,6 +56,7 @@ class AudioPlayerController(
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
     fun connect() {
+        startSleepTimerObserverIfNeeded()
         if (controllerFuture != null) return
         val token = SessionToken(context, ComponentName(context, VouyAudioService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -73,12 +74,29 @@ class AudioPlayerController(
 
     fun release() {
         tickerJob?.cancel()
-        sleepTimerJob?.cancel()
+        sleepTimerObserverJob?.cancel()
+        sleepTimerObserverJob = null
         continuationJob?.cancel()
         controller?.removeListener(playerListener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         controller = null
+    }
+
+    private fun startSleepTimerObserverIfNeeded() {
+        if (sleepTimerObserverJob?.isActive == true) return
+        sleepTimerObserverJob = scope.launch {
+            VouyAudioService.sleepEndTimeMs.collectLatest { endMs ->
+                publishState()
+                if (endMs > 0L) {
+                    while (isActive && VouyAudioService.sleepEndTimeMs.value > 0L) {
+                        publishState()
+                        delay(1_000L)
+                    }
+                    publishState()
+                }
+            }
+        }
     }
 
     fun getCurrentTrackModel(): AudioTrack? {
@@ -104,11 +122,12 @@ class AudioPlayerController(
             putBoolean(VouyAudioService.EXTRA_IS_LATEST_PREFIX, isLatestPrefix)
             putBoolean(VouyAudioService.EXTRA_IS_CONTINUATION_ENTRY, isContinuationEntry)
         }
+        val artworkBytes = VouyNotificationArtwork.getArtworkBytes(context)
         val metadata = MediaMetadata.Builder()
             .setTitle(track.title)
             .setArtist(track.categoryName.ifBlank { "Radio Vô Úy" })
             .setAlbumTitle("Radio Vô Úy Blog")
-            .setArtworkUri(Uri.parse("https://vouy.io.vn/logo.png"))
+            .setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             .setExtras(extras)
             .build()
 
@@ -398,47 +417,25 @@ class AudioPlayerController(
     }
 
     fun stopPlayback() {
-        cancelSleepTimer()
-        controller?.let {
-            saveCurrentPositionAsync(it)
-            it.stop()
-            it.clearMediaItems()
+        controller?.let { mc ->
+            saveCurrentPositionAsync(mc)
+            mc.sendCustomCommand(VouyAudioService.CMD_STOP_AND_CLOSE, Bundle.EMPTY)
+            mc.stop()
+            mc.clearMediaItems()
         }
         publishState()
     }
 
     fun setSleepTimerMinutes(minutes: Int) {
-        cancelSleepTimer()
-        if (minutes <= 0) {
-            publishState()
-            return
+        val args = Bundle().apply {
+            putInt(VouyAudioService.EXTRA_SLEEP_MINUTES, minutes.coerceAtLeast(0))
         }
-        sleepEndTimeMs = System.currentTimeMillis() + minutes * 60_000L
-        sleepTimerJob = scope.launch {
-            while (isActive) {
-                val remaining = sleepEndTimeMs - System.currentTimeMillis()
-                if (remaining <= 0L) {
-                    controller?.pause()
-                    controller?.volume = 1.0f
-                    sleepEndTimeMs = 0L
-                    publishState()
-                    break
-                }
-                if (remaining in 1L..5000L) {
-                    controller?.volume = (remaining / 5000f).coerceIn(0.05f, 1.0f)
-                }
-                publishState()
-                delay(1000L)
-            }
-        }
+        controller?.sendCustomCommand(VouyAudioService.CMD_SET_SLEEP_TIMER, args)
         publishState()
     }
 
     fun cancelSleepTimer() {
-        sleepTimerJob?.cancel()
-        sleepTimerJob = null
-        sleepEndTimeMs = 0L
-        controller?.volume = 1.0f
+        setSleepTimerMinutes(0)
     }
 
     private val playerListener = object : Player.Listener {
@@ -549,7 +546,8 @@ class AudioPlayerController(
             return
         }
         val meta = item.mediaMetadata
-        val remainingSleep = if (sleepEndTimeMs > 0L) (sleepEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L) else 0L
+        val endMs = VouyAudioService.sleepEndTimeMs.value
+        val remainingSleep = if (endMs > 0L) (endMs - System.currentTimeMillis()).coerceAtLeast(0L) else 0L
         _state.value = PlaybackUiState(
             hasTrack = true,
             isPlaying = mc.isPlaying,

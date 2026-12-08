@@ -3709,6 +3709,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun handleIncomingIntent(intent: Intent?, isInitialLaunch: Boolean) {
         if (intent == null) return
+        if (intent.action == ACTION_OPEN_FULL_PLAYER) {
+            mainHandler.post {
+                if (audioController.state.value.hasTrack) {
+                    showFullPlayerSheet()
+                }
+            }
+            return
+        }
         if (intent.action == ACTION_OPEN_DOWNLOADS) {
             setLibraryVisible(true)
             binding.bottomNav.selectedItemId = R.id.nav_library
@@ -4540,6 +4548,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         private const val CLIPBOARD_DENIED = "denied"
         private const val CLIPBOARD_PROMPT = "prompt"
         const val ACTION_OPEN_DOWNLOADS = "vn.io.vouy.app.ACTION_OPEN_DOWNLOADS"
+        const val ACTION_OPEN_FULL_PLAYER = "vn.io.vouy.app.ACTION_OPEN_FULL_PLAYER"
         const val ACTION_AUTH_CALLBACK = "vn.io.vouy.app.ACTION_AUTH_CALLBACK"
         const val ACTION_CHECK_UPDATE = "vn.io.vouy.app.ACTION_CHECK_UPDATE"
         private val LOCATION_PERMISSIONS = arrayOf(
