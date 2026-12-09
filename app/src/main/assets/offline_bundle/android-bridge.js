@@ -93,10 +93,35 @@
             padding-top: calc(0.85rem + var(--android-safe-top, 0px));
             padding-bottom: calc(1.25rem + var(--android-safe-bottom, 0px));
         }
+        html.is-android-app .vouy-right-stack {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 5px !important;
+            flex-shrink: 0 !important;
+            min-width: 62px;
+        }
+        html.is-android-app .vouy-right-stack > span {
+            width: 100%;
+            text-align: center;
+            font-size: 10.5px;
+            line-height: 1.25;
+            padding: 2px 6px;
+        }
+        html.is-android-app .vouy-right-stack > i.fa-chevron-right {
+            display: none !important;
+        }
+        .vouy-actions-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
         .vouy-dl-btn,
         .vouy-share-btn {
-            width: 32px;
-            height: 32px;
+            width: 28px;
+            height: 28px;
             border-radius: 9999px;
             border: 1px solid rgba(140, 74, 74, 0.25);
             background: #FFFFFF;
@@ -104,7 +129,7 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 11.5px;
+            font-size: 11px;
             cursor: pointer;
             flex-shrink: 0;
             transition: all 0.18s ease;
@@ -790,13 +815,17 @@
                 }
             });
 
+            const actionsRow = document.createElement('div');
+            actionsRow.className = 'vouy-actions-row';
+            actionsRow.appendChild(shareBtn);
+            actionsRow.appendChild(dlBtn);
+
             const rightWrap = row.lastElementChild;
             if (rightWrap) {
-                rightWrap.prepend(dlBtn);
-                rightWrap.prepend(shareBtn);
+                rightWrap.classList.add('vouy-right-stack');
+                rightWrap.appendChild(actionsRow);
             } else {
-                row.appendChild(shareBtn);
-                row.appendChild(dlBtn);
+                row.appendChild(actionsRow);
             }
         });
 
