@@ -18,6 +18,26 @@
     window.__VOUY_SUBAPP_EXPORT_HOOKED__ = true;
     window.__VOUY_BLOB_HOOKED__ = true;
 
+    // 0A. ĐỒNG BỘ CHIA SẺ HỆ THỐNG ANDROID CHO MỌI KHUNG (*.vouy.io.vn) KHI WEBVIEW KHÔNG CÓ navigator.share
+    try {
+        if (typeof native.shareContent === 'function' && typeof navigator.share !== 'function') {
+            navigator.share = function (shareData) {
+                return new Promise((resolve, reject) => {
+                    try {
+                        const d = shareData || {};
+                        const title = String(d.title || document.title || 'Vô Úy Blog');
+                        const text = String(d.text || '');
+                        const url = String(d.url || window.location.href || '');
+                        native.shareContent(title, text, url);
+                        resolve();
+                    } catch (err) {
+                        reject(err);
+                    }
+                });
+            };
+        }
+    } catch (_e) {}
+
     // 0. ĐỒNG BỘ CHẾ ĐỘ SÁNG / TỐI NGAY TẠI DOCUMENT_START CHO MỌI KHUNG (*.vouy.io.vn & iframe lồng)
     // Khắc phục triệt để:
     //  - Chớp trắng khi mở Radio / Blog / Tu Học ở Chế độ Tối.

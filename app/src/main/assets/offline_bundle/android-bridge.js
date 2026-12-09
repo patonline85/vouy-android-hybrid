@@ -93,7 +93,8 @@
             padding-top: calc(0.85rem + var(--android-safe-top, 0px));
             padding-bottom: calc(1.25rem + var(--android-safe-bottom, 0px));
         }
-        .vouy-dl-btn {
+        .vouy-dl-btn,
+        .vouy-share-btn {
             width: 32px;
             height: 32px;
             border-radius: 9999px;
@@ -108,7 +109,8 @@
             flex-shrink: 0;
             transition: all 0.18s ease;
         }
-        .vouy-dl-btn:active { transform: scale(0.9); }
+        .vouy-dl-btn:active,
+        .vouy-share-btn:active { transform: scale(0.9); }
         .vouy-dl-btn.is-downloaded {
             background: rgba(22, 163, 74, 0.12);
             border-color: rgba(22, 163, 74, 0.35);
@@ -121,7 +123,8 @@
             font-size: 9px;
             font-weight: 700;
         }
-        html[data-theme="dark"] .vouy-dl-btn {
+        html[data-theme="dark"] .vouy-dl-btn,
+        html[data-theme="dark"] .vouy-share-btn {
             background: #2A2424;
             border-color: rgba(232, 220, 196, 0.22);
             color: #D49090;
@@ -533,7 +536,7 @@
     // 5. TRẠNG THÁI ỨNG DỤNG CON SIDEBAR, ROUTE SYNC & CẦU NỐI POSTMESSAGE 2 CHIỀU
     // =========================================================================
     const STUDIO_PAGES = [
-        'vouy-studio.html', 'bientapaudio.html', 'vo-uy-media-studio.html',
+        'vouy-studio.html', 'bientapaudio.html', 'vo-uy-media-studio.html', 'vo-uy-visualizer.html',
         'pic2video.html', 'phudestudio.html', 'xoalogo.html',
         'pdf.html', 'nen-anh.html', 'doiten.html', 'thietkeweb.html'
     ];
@@ -752,6 +755,25 @@
             const meta = extractTrackMetaFromRow(row);
             if (!meta || !meta.audioUrl) return;
 
+            const shareBtn = document.createElement('button');
+            shareBtn.type = 'button';
+            shareBtn.className = 'vouy-share-btn';
+            shareBtn.dataset.trackId = tid;
+            shareBtn.title = 'Chia sẻ bài Pháp Thoại';
+            shareBtn.innerHTML = '<i class="fa-solid fa-share-nodes"></i>';
+            shareBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const shareUrl = meta.category
+                    ? `https://radio.vouy.io.vn/?category=${encodeURIComponent(meta.category)}&track=${encodeURIComponent(tid)}`
+                    : `https://radio.vouy.io.vn/?track=${encodeURIComponent(tid)}`;
+                const shareTitle = `${meta.title} | Radio Vô Úy Blog`;
+                const shareText = `Lắng nghe "${meta.title}" trên Radio Vô Úy Blog:`;
+                try {
+                    native.shareContent?.(shareTitle, shareText, shareUrl);
+                } catch (_e) {}
+            });
+
             const dlBtn = document.createElement('button');
             dlBtn.type = 'button';
             dlBtn.className = 'vouy-dl-btn';
@@ -769,8 +791,13 @@
             });
 
             const rightWrap = row.lastElementChild;
-            if (rightWrap) rightWrap.prepend(dlBtn);
-            else row.appendChild(dlBtn);
+            if (rightWrap) {
+                rightWrap.prepend(dlBtn);
+                rightWrap.prepend(shareBtn);
+            } else {
+                row.appendChild(shareBtn);
+                row.appendChild(dlBtn);
+            }
         });
 
         refreshAllDownloadButtons();
