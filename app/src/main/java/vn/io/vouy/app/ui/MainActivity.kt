@@ -315,6 +315,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            VouyApplication.instance.snapshotStore.refreshHomeSnapshotsInBackground()
             runOnUiThread { updateOfflineBanner(false) }
         }
 

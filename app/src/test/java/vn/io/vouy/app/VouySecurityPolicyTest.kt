@@ -87,6 +87,17 @@ class VouySecurityPolicyTest {
 
         assertFalse(VouySecurityPolicy.isExpectedSnapshotContentType("android-bridge.js", "text/html; charset=utf-8"))
         assertFalse(VouySecurityPolicy.isExpectedSnapshotContentType("vouy-theme.css", "text/html"))
+        assertTrue(VouySecurityPolicy.isExpectedSnapshotContentType("2026.txt", "text/plain; charset=utf-8"))
+        assertFalse(VouySecurityPolicy.isExpectedSnapshotContentType("2026.txt", "text/html; charset=utf-8"))
+
+        assertTrue(VouySecurityPolicy.isSafeSnapshotRelativePath("lich/index.html"))
+        assertTrue(VouySecurityPolicy.isSafeSnapshotRelativePath("niemkinh/index.html"))
+        assertTrue(VouySecurityPolicy.isSafeSnapshotRelativePath("kinhvan/kv-html/Chú Đại Bi.html"))
+        assertFalse(VouySecurityPolicy.isSafeSnapshotRelativePath("/lich/index.html"))
+        assertFalse(VouySecurityPolicy.isSafeSnapshotRelativePath("lich/index.html/"))
+        assertFalse(VouySecurityPolicy.isSafeSnapshotRelativePath("kinhvan/../../secret.html"))
+        assertFalse(VouySecurityPolicy.isSafeSnapshotRelativePath("kinhvan\\.secret"))
+        assertFalse(VouySecurityPolicy.isSafeSnapshotRelativePath("kinhvan/.hidden.html"))
     }
 
     @Test

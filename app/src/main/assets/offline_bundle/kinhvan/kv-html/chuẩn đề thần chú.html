@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Chuẩn Đề Thần Chú</title>
+    <style>
+        :root { --fz-pinyin: 0.85rem; --fz-hanzi: 1.4rem; --fz-viet: 0.9rem; --gap-lines: 3.5rem; }
+        body { background-color: #ffffff; color: #111111; font-family: "Times New Roman", Times, serif; margin: 0; padding: 50px 10px 150px 10px; display: flex; justify-content: center; }
+        .container { display: flex; flex-direction: column; align-items: center; gap: var(--gap-lines); width: 100%; max-width: 900px; }
+        .line { display: flex; justify-content: center; align-items: flex-end; flex-wrap: wrap; column-gap: 0.6rem; row-gap: 2.5rem; width: 100%; margin-bottom: var(--gap-lines); break-inside: avoid; }
+        .title-line { margin-bottom: 4rem; }
+        .word-group { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 1em; }
+        .pinyin { font-size: var(--fz-pinyin); margin-bottom: 0.4em; color: #444; line-height: 1; min-height: 1em; }
+        .hanzi { font-family: "SimSun", "Microsoft YaHei", sans-serif; font-size: var(--fz-hanzi); margin-bottom: 0.3em; font-weight: normal; line-height: 1; position: relative; min-height: 1em; }
+        .has-punct { margin-right: 0.6em; }
+        .has-punct::after { content: attr(data-punct); position: absolute; bottom: -0.1em; right: -0.7em; font-size: 0.8em; line-height: 1; color: #111; }
+        .viet { font-size: var(--fz-viet); color: #222; line-height: 1; transition: font-size 0.2s ease; white-space: nowrap; min-height: 1em; }
+        .floating-actions { position: fixed; bottom: 20px; right: 20px; display: flex; gap: 8px; z-index: 1000; }
+        .btn-action { width: 36px; height: 36px; border-radius: 50%; display: flex; justify-content: center; align-items: center; cursor: pointer; transition: all 0.2s ease; font-size: 14px; font-weight: bold; font-family: Arial, sans-serif; user-select: none; padding: 0; box-shadow: 0 4px 10px rgba(140, 74, 74, 0.2); border: none; background-color: #8C4A4A; color: #ffffff; }
+        .btn-action:hover { background-color: #7A3E3E; }
+        .btn-action:active { transform: scale(0.92); }
+        .credit { font-size: 0.65rem; color: #999; text-align: center; margin: 50px auto 80px auto; font-style: normal; padding: 20px 10px 0 10px; line-height: 1.6; border-top: 1px solid #f0f0f0; max-width: 90%; font-family: "Inter", Arial, sans-serif; letter-spacing: 0.3px; opacity: 0.8; }
+    </style>
+</head>
+<body>
+
+<div class="floating-actions">
+    <button class="btn-action" onclick="zoomVietnamese(-0.1)" title="Thu nhỏ">A-</button>
+    <button class="btn-action" onclick="zoomVietnamese(0.1)" title="Phóng to">A+</button>
+    <button class="btn-action" onclick="scrollToTop()" title="Lên đầu trang">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+</div>
+
+<main id="mainContainer" class="container">
+    <div class="line title-line">
+        <div class="word-group">
+            <div class="pinyin">zhǔn</div>
+            <div class="hanzi">准</div>
+            <div class="viet">Chuẩn</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">tí</div>
+            <div class="hanzi">提</div>
+            <div class="viet">Đề</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">shén</div>
+            <div class="hanzi">神</div>
+            <div class="viet">Thần</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhòu</div>
+            <div class="hanzi">咒</div>
+            <div class="viet">Chú</div>
+        </div>
+    </div>
+    <div class="line">
+        <div class="word-group">
+            <div class="pinyin">qǐ</div>
+            <div class="hanzi">稽</div>
+            <div class="viet">khể</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">shǒu</div>
+            <div class="hanzi">首</div>
+            <div class="viet">thủ</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">guī</div>
+            <div class="hanzi">皈</div>
+            <div class="viet">quy</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">yī</div>
+            <div class="hanzi">依</div>
+            <div class="viet">y</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">sū</div>
+            <div class="hanzi">苏</div>
+            <div class="viet">Tô</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">xī</div>
+            <div class="hanzi">悉</div>
+            <div class="viet">Tất</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">dì</div>
+            <div class="hanzi has-punct" data-punct="。">帝</div>
+            <div class="viet">Đế</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">tóu</div>
+            <div class="hanzi">头</div>
+            <div class="viet">đầu</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">miàn</div>
+            <div class="hanzi">面</div>
+            <div class="viet">diện</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">dǐng</div>
+            <div class="hanzi">顶</div>
+            <div class="viet">đảnh</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">lǐ</div>
+            <div class="hanzi">礼</div>
+            <div class="viet">lễ</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">qī</div>
+            <div class="hanzi">七</div>
+            <div class="viet">Thất</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">jù</div>
+            <div class="hanzi">俱</div>
+            <div class="viet">Câu</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhī</div>
+            <div class="hanzi has-punct" data-punct="。">胝</div>
+            <div class="viet">Chi</div>
+        </div>
+    </div>
+
+    <div class="line">
+        <div class="word-group">
+            <div class="pinyin">wǒ</div>
+            <div class="hanzi">我</div>
+            <div class="viet">ngã</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">jīn</div>
+            <div class="hanzi">今</div>
+            <div class="viet">kim</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">chēng</div>
+            <div class="hanzi">称</div>
+            <div class="viet">xưng</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zàn</div>
+            <div class="hanzi">赞</div>
+            <div class="viet">tán</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">dà</div>
+            <div class="hanzi">大</div>
+            <div class="viet">Đại</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhǔn</div>
+            <div class="hanzi">准</div>
+            <div class="viet">Chuẩn</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">tí</div>
+            <div class="hanzi has-punct" data-punct="。">提</div>
+            <div class="viet">Đề</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">wéi</div>
+            <div class="hanzi">唯</div>
+            <div class="viet">duy</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">yuàn</div>
+            <div class="hanzi">愿</div>
+            <div class="viet">nguyện</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">cí</div>
+            <div class="hanzi">慈</div>
+            <div class="viet">từ</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">bēi</div>
+            <div class="hanzi">悲</div>
+            <div class="viet">bi</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">chuí</div>
+            <div class="hanzi">垂</div>
+            <div class="viet">thùy</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">jiā</div>
+            <div class="hanzi">加</div>
+            <div class="viet">gia</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">hù</div>
+            <div class="hanzi has-punct" data-punct="。">护</div>
+            <div class="viet">hộ</div>
+        </div>
+    </div>
+
+    <div class="line">
+        <div class="word-group">
+            <div class="pinyin">ná</div>
+            <div class="hanzi">南</div>
+            <div class="viet">nam</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">mó</div>
+            <div class="hanzi">无</div>
+            <div class="viet">mô</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">sà</div>
+            <div class="hanzi">飒</div>
+            <div class="viet">tát</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">duō</div>
+            <div class="hanzi">哆</div>
+            <div class="viet">đa</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">nán</div>
+            <div class="hanzi has-punct" data-punct="。">喃</div>
+            <div class="viet">nẩm</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">sān</div>
+            <div class="hanzi">三</div>
+            <div class="viet">tam</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">miǎo</div>
+            <div class="hanzi">藐</div>
+            <div class="viet">miệu</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">sān</div>
+            <div class="hanzi">三</div>
+            <div class="viet">tam</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">pú</div>
+            <div class="hanzi">菩</div>
+            <div class="viet">bồ</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">tuó</div>
+            <div class="hanzi has-punct" data-punct="。">陀</div>
+            <div class="viet">đề</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">jù</div>
+            <div class="hanzi">俱</div>
+            <div class="viet">câu</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhī</div>
+            <div class="hanzi">胝</div>
+            <div class="viet">chi</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">nán</div>
+            <div class="hanzi has-punct" data-punct="。">喃</div>
+            <div class="viet">nẩm</div>
+        </div>
+    </div>
+
+    <div class="line">
+        <div class="word-group">
+            <div class="pinyin">dá</div>
+            <div class="hanzi">怛</div>
+            <div class="viet">đát</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhì</div>
+            <div class="hanzi">侄</div>
+            <div class="viet">điệt</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">tuō</div>
+            <div class="hanzi has-punct" data-punct="。">他</div>
+            <div class="viet">tha</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">ān</div>
+            <div class="hanzi has-punct" data-punct="。">唵</div>
+            <div class="viet">Án</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhé</div>
+            <div class="hanzi">折</div>
+            <div class="viet">chiết</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">lì</div>
+            <div class="hanzi">戾</div>
+            <div class="viet">lệ</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhǔ</div>
+            <div class="hanzi">主</div>
+            <div class="viet">chủ</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">lì</div>
+            <div class="hanzi has-punct" data-punct="。">戾</div>
+            <div class="viet">lệ</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">zhǔn</div>
+            <div class="hanzi">准</div>
+            <div class="viet">chuẩn</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">tí</div>
+            <div class="hanzi">提</div>
+            <div class="viet">đề</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">suō</div>
+            <div class="hanzi">娑</div>
+            <div class="viet">ta</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">pó</div>
+            <div class="hanzi">婆</div>
+            <div class="viet">bà</div>
+        </div>
+        <div class="word-group">
+            <div class="pinyin">hē</div>
+            <div class="hanzi has-punct" data-punct="。">诃</div>
+            <div class="viet">ha</div>
+        </div>
+    </div>
+
+    <div class="credit">
+        Nguồn : Sưu tầm từ các tư liệu Phật giáo lưu hành cộng đồng.<br>Bản dịch được sử dụng vì mục đích nghiên cứu cá nhân.
+    </div>
+</main>
+
+<script>
+    let currentVietSize = 0.9; 
+    function zoomVietnamese(step) { currentVietSize += step; if (currentVietSize < 0.5) currentVietSize = 0.5; if (currentVietSize > 2.5) currentVietSize = 2.5; document.documentElement.style.setProperty("--fz-viet", currentVietSize + "rem"); }
+    function scrollToTop() { window.scrollTo({ top: 0, behavior: "smooth" }); }
+</script>
+
+</body>
+</html>

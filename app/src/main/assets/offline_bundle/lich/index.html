@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <!-- Nhận diện chế độ truy cập riêng lẻ (ẩn thanh menu hệ sinh thái khi chạy trong iframe vouy hoặc App Android) -->
+    <script>
+    (function () {
+        var isEmbedded = false;
+        try { isEmbedded = window.self !== window.top; } catch (e) { isEmbedded = true; }
+        var isAndroidApp = Boolean(window.VouyNative) || /VouyAndroidApp/i.test(navigator.userAgent || '');
+        if (!isEmbedded && !isAndroidApp) {
+            document.documentElement.classList.add('vouy-standalone');
+        }
+    })();
+    </script>
+	<!-- Chế độ Sáng / Tối Vô Úy (Chạy sớm chống chớp trắng & đồng bộ với vouy.io.vn) -->
+	<script>
+	(function initLichTheme() {
+		var STORAGE_KEY = 'theme';
+		function getInitial() {
+			try {
+				if (window.VouyNative && typeof window.VouyNative.getResolvedTheme === 'function') {
+					var nt = window.VouyNative.getResolvedTheme();
+					if (nt === 'dark' || nt === 'light') return nt;
+				}
+			} catch (e) {}
+			try {
+				var saved = localStorage.getItem(STORAGE_KEY);
+				if (saved === 'dark' || saved === 'light') return saved;
+			} catch (e) {}
+			try {
+				if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+			} catch (e) {}
+			return 'light';
+		}
+		function updateButtons(mode) {
+			var isDark = mode === 'dark';
+			var btns = document.querySelectorAll('[data-lich-theme-toggle]');
+			for (var i = 0; i < btns.length; i++) {
+				var btn = btns[i];
+				btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+				btn.setAttribute('title', isDark ? 'Chuyển sang Chế độ Sáng' : 'Chuyển sang Chế độ Tối');
+				var icon = btn.querySelector('[data-lich-theme-icon]');
+				if (icon) {
+					icon.className = isDark ? 'fa-solid fa-sun text-sm' : 'fa-solid fa-moon text-sm';
+				}
+			}
+		}
+		function applyTheme(mode) {
+			var isDark = mode === 'dark';
+			var root = document.documentElement;
+			if (isDark) {
+				root.classList.add('dark');
+				root.classList.remove('light');
+				root.setAttribute('data-theme', 'dark');
+				root.style.colorScheme = 'dark';
+				root.style.backgroundColor = '#1E1919';
+			} else {
+				root.classList.remove('dark');
+				root.classList.add('light');
+				root.setAttribute('data-theme', 'light');
+				root.style.colorScheme = 'light';
+				root.style.backgroundColor = '';
+			}
+			var meta = document.querySelector('meta[name="theme-color"]');
+			if (meta) meta.setAttribute('content', isDark ? '#1E1919' : '#78350f');
+			if (document.readyState !== 'loading') updateButtons(isDark ? 'dark' : 'light');
+		}
+		function setTheme(mode) {
+			var norm = mode === 'dark' ? 'dark' : 'light';
+			try { localStorage.setItem(STORAGE_KEY, norm); } catch (e) {}
+			applyTheme(norm);
+			return norm;
+		}
+		function toggleTheme() {
+			var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+			var next = setTheme(cur === 'dark' ? 'light' : 'dark');
+			try {
+				if (window.VouyNative && typeof window.VouyNative.onThemeChanged === 'function') {
+					window.VouyNative.onThemeChanged(next);
+				}
+			} catch (e) {}
+			try {
+				if (window.parent && window.parent !== window) {
+					window.parent.postMessage({ type: 'VOUY_THEME_FROM_CHILD', theme: next }, '*');
+				}
+			} catch (e) {}
+			return next;
+		}
+		applyTheme(getInitial());
+		try {
+			if (window.parent && window.parent !== window) {
+				window.parent.postMessage({ type: 'VOUY_THEME_REQUEST' }, '*');
+			}
+		} catch (e) {}
+		document.addEventListener('DOMContentLoaded', function() {
+			updateButtons(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light');
+		});
+		window.addEventListener('storage', function(e) {
+			if (e.key === STORAGE_KEY && (e.newValue === 'dark' || e.newValue === 'light')) {
+				applyTheme(e.newValue);
+			}
+		});
+		window.addEventListener('message', function(e) {
+			var data = e && e.data;
+			if (data && data.type === 'VOUY_THEME_CHANGE' && (data.theme === 'dark' || data.theme === 'light')) {
+				setTheme(data.theme);
+			}
+		});
+		window.LichTheme = { set: setTheme, toggle: toggleTheme, apply: applyTheme };
+		window.toggleLichTheme = toggleTheme;
+	})();
+	</script>
+	<!-- Google tag (gtag.js) -->
+	<script async src="https://www.googletagmanager.com/gtag/js?id=G-J6Z1SYE3CD"></script>
+	<script>
+	  window.dataLayer = window.dataLayer || [];
+	  function gtag(){dataLayer.push(arguments);}
+	  gtag('js', new Date());
+	  gtag('config', 'G-J6Z1SYE3CD');
+	</script>
+
+	<!-- Viewport & PWA -->
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+	<meta name="theme-color" content="#78350f">
+	<title>Lịch Âm - Lịch Niệm Tụng Lễ Phật Đại Sám Hối Văn</title>
+    <meta name="description" content="Lịch hướng dẫn niệm tụng Lễ Phật Đại Sám Hối Văn (LPDSHV). Hỗ trợ tra cứu ngày âm lịch, dương lịch, các ngày lễ lớn và số biến niệm tụng chính xác cho mọi năm.">
+    <link rel="icon" href="logo.png" type="image/png">
+    <link rel="canonical" href="https://lich.vouy.io.vn/" />
+
+    <meta property="og:title" content="Lịch Âm - Lịch Niệm Tụng Lễ Phật Đại Sám Hối Văn">
+    <meta property="og:description" content="Lịch hướng dẫn niệm tụng Lễ Phật Đại Sám Hối Văn (LPDSHV). Hỗ trợ tra cứu ngày âm lịch, dương lịch, các ngày lễ lớn và số biến niệm tụng chính xác cho mọi năm.">
+    <meta property="og:image" content="https://lich.vouy.io.vn/logo.png">
+    <meta property="og:url" content="https://lich.vouy.io.vn/">
+
+	<!-- SEO Meta Tags -->
+	<meta name="description" content="Lịch hướng dẫn niệm tụng Lễ Phật Đại Sám Hối Văn (LPDSHV). Hỗ trợ tra cứu ngày âm lịch, dương lịch, các ngày lễ lớn và số biến niệm tụng chính xác cho mọi năm.">
+
+	<!-- Open Graph / Facebook / Zalo -->
+	<meta property="og:type" content="website">
+	<meta property="og:url" content="https://lich.vouy.io.vn/">
+	<meta property="og:site_name" content="Vô Úy">
+	<meta property="og:title" content="Lịch Niệm Tụng Lễ Phật Đại Sám Hối Văn Vạn Niên">
+	<meta property="og:description" content="Tra cứu lịch niệm tụng, số biến tối đa và hướng dẫn các ngày Lễ Vía quan trọng.">
+	<meta property="og:image" content="https://lich.vouy.io.vn/banner.jpg">
+	<meta property="og:image:width" content="1200">
+	<meta property="og:image:height" content="630">
+	<meta property="og:image:alt" content="Ảnh bìa Vô Úy">
+
+	<!-- Twitter -->
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:url" content="https://lich.vouy.io.vn/">
+	<meta name="twitter:title" content="Lịch Niệm Tụng Lễ Phật Đại Sám Hối Văn Vạn Niên">
+	<meta name="twitter:description" content="Tra cứu lịch niệm tụng, số biến tối đa và hướng dẫn các ngày Lễ Vía quan trọng.">
+	<meta name="twitter:image" content="https://lich.vouy.io.vn/banner.jpg">
+
+	<!-- Favicon -->
+	<link rel="icon" href="logo.png" type="image/png">
+
+	<!-- Tailwind & Fonts -->
+	<script src="https://cdn.tailwindcss.com"></script>
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script src="https://unpkg.com/lunar-javascript/lunar.js"></script>
+
+    <style>
+        .font-serif-display { font-family: 'Playfair Display', serif; }
+        .font-sans-body { font-family: 'Inter', sans-serif; }
+
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .snap-x-mandatory { scroll-snap-type: x mandatory; }
+        .snap-center { scroll-snap-align: center; }
+
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .corner-decoration {
+            position: absolute; width: 40px; height: 40px;
+            border: 1px solid #D4AF37; opacity: 0.5;
+        }
+        .top-left { top: 10px; left: 10px; border-right: none; border-bottom: none; }
+        .top-right { top: 10px; right: 10px; border-left: none; border-bottom: none; }
+        
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0;
+        }
+    
+        /* Lớp CSS chuẩn SEO */
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0; }
+
+        /* === CHẾ ĐỘ TỐI ZEN DARK (ĐỒNG BỘ VÔ ÚY & RADIO) === */
+        .lich-theme-btn {
+            background-color: rgba(255, 255, 255, 0.14);
+            color: #D4AF37;
+            border: 1px solid rgba(212, 175, 55, 0.45);
+        }
+        .lich-theme-btn:hover {
+            background-color: rgba(212, 175, 55, 0.25);
+            color: #FFF3C4;
+        }
+        html[data-theme="dark"],
+        html[data-theme="dark"] body,
+        html[data-theme="dark"] #app-container,
+        html[data-theme="dark"] #loading {
+            background-color: #1E1919 !important;
+            color: #E8DCC4 !important;
+        }
+        html[data-theme="dark"] header {
+            background-color: #241E1E !important;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+        }
+        html[data-theme="dark"] .lich-theme-btn {
+            background-color: #2A2424 !important;
+            color: #F4C46B !important;
+            border-color: rgba(232, 220, 196, 0.22) !important;
+        }
+        html[data-theme="dark"] .lich-theme-btn:hover {
+            background-color: #8C4A4A !important;
+            color: #FFFFFF !important;
+            border-color: #8C4A4A !important;
+        }
+        html[data-theme="dark"] .bg-white {
+            background-color: #2A2424 !important;
+        }
+        html[data-theme="dark"] .bg-gray-50,
+        html[data-theme="dark"] .bg-gray-50\/50 {
+            background-color: #231D1D !important;
+        }
+        html[data-theme="dark"] .bg-gray-100 {
+            background-color: #221C1C !important;
+        }
+        html[data-theme="dark"] .border-gray-100,
+        html[data-theme="dark"] .border-gray-200,
+        html[data-theme="dark"] .border-gray-300 {
+            border-color: rgba(232, 220, 196, 0.14) !important;
+        }
+        html[data-theme="dark"] .bg-gray-200 {
+            background-color: rgba(232, 220, 196, 0.14) !important;
+        }
+        html[data-theme="dark"] .text-gray-800,
+        html[data-theme="dark"] .text-gray-700 {
+            color: #E8DCC4 !important;
+        }
+        html[data-theme="dark"] .text-gray-600,
+        html[data-theme="dark"] .text-gray-500 {
+            color: #B8A995 !important;
+        }
+        html[data-theme="dark"] .text-gray-400 {
+            color: #938474 !important;
+        }
+        html[data-theme="dark"] #current-date-num {
+            color: #F2C96B !important;
+        }
+        html[data-theme="dark"] #lunar-container {
+            background-color: rgba(212, 175, 55, 0.13) !important;
+            border-color: rgba(212, 175, 55, 0.55) !important;
+            color: #F4D27A !important;
+        }
+        html[data-theme="dark"] #lunar-year-gz,
+        html[data-theme="dark"] #lunar-month-gz,
+        html[data-theme="dark"] #lunar-day-gz,
+        html[data-theme="dark"] #strip-month-label,
+        html[data-theme="dark"] #loading-text {
+            color: #E5A0A0 !important;
+        }
+        html[data-theme="dark"] #event-name.text-\[\#8B1E1E\] {
+            color: #F2C96B !important;
+        }
+        html[data-theme="dark"] #chant-container {
+            background-color: rgba(185, 28, 28, 0.22) !important;
+            border-color: rgba(248, 113, 113, 0.32) !important;
+        }
+        html[data-theme="dark"] #chant-container .text-\[\#8B1E1E\],
+        html[data-theme="dark"] #chant-count {
+            color: #FCA5A5 !important;
+        }
+        html[data-theme="dark"] .bg-yellow-50 {
+            background-color: rgba(217, 119, 6, 0.18) !important;
+            border-color: rgba(251, 191, 36, 0.32) !important;
+        }
+        html[data-theme="dark"] .text-yellow-700 { color: #FCD34D !important; }
+        html[data-theme="dark"] .bg-green-50 {
+            background-color: rgba(16, 185, 129, 0.16) !important;
+            border-color: rgba(52, 211, 153, 0.3) !important;
+        }
+        html[data-theme="dark"] .text-green-700,
+        html[data-theme="dark"] .text-green-600 { color: #6EE7B7 !important; }
+        html[data-theme="dark"] .bg-pink-50 {
+            background-color: rgba(236, 72, 153, 0.16) !important;
+            border-color: rgba(244, 114, 182, 0.3) !important;
+        }
+        html[data-theme="dark"] .text-pink-700 { color: #F9A8D4 !important; }
+        html[data-theme="dark"] .text-red-600 { color: #FCA5A5 !important; }
+        html[data-theme="dark"] #btn-return-today {
+            background-color: rgba(212, 175, 55, 0.16) !important;
+            color: #F4D27A !important;
+        }
+        html[data-theme="dark"] #btn-return-today:hover {
+            background-color: rgba(212, 175, 55, 0.26) !important;
+        }
+        html[data-theme="dark"] #strip-prev-btn:hover,
+        html[data-theme="dark"] #strip-next-btn:hover,
+        html[data-theme="dark"] .hover\:bg-gray-50:hover,
+        html[data-theme="dark"] .hover\:bg-gray-100:hover,
+        html[data-theme="dark"] .hover\:bg-white:hover {
+            background-color: #352D2D !important;
+        }
+        /* Giữ rõ chữ đỏ sẫm trên nền vàng kim của ngày đang chọn */
+        html[data-theme="dark"] .bg-\[\#D4AF37\] {
+            color: #3A1212 !important;
+        }
+        html[data-theme="dark"] .bg-red-50 {
+            background-color: rgba(185, 28, 28, 0.22) !important;
+        }
+        html[data-theme="dark"] #day-grid .text-\[\#8B1E1E\] {
+            color: #FCA5A5 !important;
+        }
+        html[data-theme="dark"] footer,
+        html[data-theme="dark"] .bg-\[\#2c1306\] {
+            background-color: #181313 !important;
+            border-top-color: rgba(232, 220, 196, 0.1) !important;
+        }
+        /* Nút nổi bật CHỌN NGÀY CẦN XEM */
+        .quick-date-btn {
+            background: linear-gradient(135deg, #8B1E1E, #6F1616);
+            color: #FFFFFF;
+            border: 1px solid rgba(212, 175, 55, 0.78);
+            box-shadow: 0 2px 8px rgba(139, 30, 30, 0.28);
+        }
+        .quick-date-btn:hover {
+            background: linear-gradient(135deg, #9E2424, #7D1A1A);
+            border-color: #D4AF37;
+            box-shadow: 0 4px 12px rgba(139, 30, 30, 0.36);
+        }
+        html[data-theme="dark"] .quick-date-btn {
+            background: linear-gradient(135deg, #8C4A4A, #6D3434) !important;
+            color: #FFF8E7 !important;
+            border-color: rgba(212, 175, 55, 0.65) !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4) !important;
+        }
+        html[data-theme="dark"] .quick-date-btn:hover {
+            background: linear-gradient(135deg, #A05757, #7D3D3D) !important;
+            border-color: #F4D27A !important;
+        }
+
+        html[data-theme="dark"] #spinner {
+            border-color: #D4AF37 !important;
+        }
+
+        /* THANH MENU HỆ SINH THÁI VÔ ÚY (Chỉ hiện khi truy cập riêng lẻ, tự ẩn trong iframe vouy & App Android) */
+        #vouy-standalone-topbar {
+            display: none !important;
+            width: 100%;
+            height: 48px;
+            flex-shrink: 0;
+            background: #FFFFFF;
+            border-bottom: 1px solid rgba(140, 74, 74, 0.16);
+            padding: 0 10px;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            z-index: 45;
+            user-select: none;
+            box-sizing: border-box;
+            font-family: 'Inter', sans-serif;
+        }
+        html.vouy-standalone #vouy-standalone-topbar {
+            display: flex !important;
+        }
+        #vouy-standalone-topbar .vouy-st-home {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 11px;
+            background: #F9F7F2;
+            border: 1px solid rgba(140, 74, 74, 0.18);
+            color: #5D2E2E;
+            font-size: 12px;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background-color 0.18s ease, color 0.18s ease;
+        }
+        #vouy-standalone-topbar .vouy-st-home:hover {
+            background: #8C4A4A;
+            color: #FFFFFF;
+        }
+        #vouy-standalone-topbar .vouy-st-scroll {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            padding: 0 2px;
+        }
+        #vouy-standalone-topbar .vouy-st-scroll::-webkit-scrollbar { display: none; }
+        @media (min-width: 768px) {
+            #vouy-standalone-topbar { padding: 0 16px; }
+            #vouy-standalone-topbar .vouy-st-scroll { justify-content: center; }
+        }
+        #vouy-standalone-topbar .vouy-st-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 11px;
+            color: rgba(93, 46, 46, 0.8);
+            font-size: 11.5px;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background-color 0.18s ease, color 0.18s ease;
+        }
+        #vouy-standalone-topbar .vouy-st-pill:hover:not(.active) {
+            background: #F4EFE6;
+            color: #8C4A4A;
+        }
+        #vouy-standalone-topbar .vouy-st-pill.active {
+            background: #8C4A4A;
+            color: #FFFFFF;
+            box-shadow: 0 2px 8px rgba(140, 74, 74, 0.28);
+        }
+        html.dark #vouy-standalone-topbar,
+        html[data-theme="dark"] #vouy-standalone-topbar {
+            background: #241E1E;
+            border-bottom-color: rgba(232, 220, 196, 0.12);
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-home,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-home {
+            background: #2A2424;
+            border-color: rgba(232, 220, 196, 0.16);
+            color: #E8DCC4;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-home:hover,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-home:hover {
+            background: #8C4A4A;
+            color: #FFFFFF;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-pill,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-pill {
+            color: #C7B9A4;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-pill:hover:not(.active),
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-pill:hover:not(.active) {
+            background: #352D2D;
+            color: #E8DCC4;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-pill.active,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-pill.active {
+            background: #8C4A4A;
+            color: #FFFFFF;
+        }
+    </style>
+</head>
+<body class="h-[100dvh] w-full font-sans-body overflow-hidden text-gray-800 bg-[#fdfbf7]">
+
+    <div class="sr-only">
+        <h1>Lịch Âm - Lịch Niệm Tụng Lễ Phật Đại Sám Hối Văn</h1>
+        <p>Lịch hướng dẫn niệm tụng Lễ Phật Đại Sám Hối Văn (LPDSHV). Hỗ trợ tra cứu ngày âm lịch, dương lịch, các ngày lễ lớn và số biến niệm tụng chính xác cho mọi năm.</p>
+        <h2>Tính năng:</h2>
+        <ul>
+            <li>Lịch hướng dẫn niệm tụng Lễ Phật Đại Sám Hối Văn (LPDSHV).</li>
+            <li>Hỗ trợ tra cứu ngày âm lịch, dương lịch, các ngày lễ lớn và số biến niệm tụng chính xác cho mọi năm.</li>
+        </ul>
+    </div>
+
+    <div class="sr-only">
+        <h1>Lịch Niệm Tụng Lễ Phật Đại Sám Hối Văn (LPDSHV) Trọn Đời</h1>
+        <p>Ứng dụng Lịch Niệm Tụng chuyên biệt. Công cụ giúp tra cứu chính xác số biến được phép niệm cho mọi năm.</p>
+    </div>
+    
+    <div id="app-container" class="w-full h-full relative flex flex-col bg-[#fdfbf7]">
+
+        <!-- Thanh điều hướng Hệ sinh thái Vô Úy (chỉ hiển thị khi truy cập riêng lẻ lich.vouy.io.vn) -->
+        <nav id="vouy-standalone-topbar" aria-label="Điều hướng hệ sinh thái Vô Úy">
+            <a href="https://vouy.io.vn/" class="vouy-st-home" title="Trang Chủ Vô Úy">
+                <i class="fa-solid fa-house text-[11px]"></i>
+                <span class="hidden sm:inline">Trang Chủ</span>
+            </a>
+            <div class="vouy-st-scroll">
+                <a href="https://blog.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-blog text-[11px]"></i><span>Blog</span></a>
+                <a href="https://radio.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-headphones text-[11px]"></i><span>Pháp Thoại</span></a>
+                <a href="https://niemkinh.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-hands-praying text-[11px]"></i><span>Niệm Kinh</span></a>
+                <a href="https://lich.vouy.io.vn/" class="vouy-st-pill active" aria-current="page"><i class="fa-solid fa-calendar-day text-[11px]"></i><span>Lịch Âm</span></a>
+                <a href="https://k.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-book-open-reader text-[11px]"></i><span>Kinh Văn</span></a>
+            </div>
+        </nav>
+        <script>if(document.documentElement.classList.contains('vouy-standalone')){var a=document.querySelector('#vouy-standalone-topbar .vouy-st-pill.active');if(a&&a.scrollIntoView)a.scrollIntoView({inline:'center',block:'nearest'});}</script>
+
+        <header class="bg-[#8B1E1E] text-[#D4AF37] py-3 md:py-4 px-12 text-center shrink-0 shadow-md z-10 relative select-none">
+            <h1 class="text-lg md:text-xl font-bold font-serif-display tracking-wide uppercase flex items-center justify-center gap-2 md:gap-3">
+                <i class="fa-solid fa-dharmachakra"></i>
+                <div class="flex flex-col items-center leading-tight">
+                    <span id="header-year-display" class="mt-1">Lịch LPDSHV Năm ----</span>
+                </div>
+                <i class="fa-solid fa-dharmachakra"></i>
+            </h1>
+            <button type="button" onclick="toggleLichTheme()" data-lich-theme-toggle
+                class="lich-theme-btn absolute right-3 md:right-4 top-1/2 -translate-y-1/2 w-8 h-8 md:w-9 md:h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+                title="Chuyển chế độ Sáng/Tối" aria-label="Chuyển chế độ Sáng/Tối">
+                <i data-lich-theme-icon class="fa-solid fa-moon text-sm"></i>
+            </button>
+            <div class="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-[#D4AF37] to-transparent opacity-50"></div>
+        </header>
+
+        <main class="flex-1 w-full relative overflow-y-auto overflow-x-hidden flex flex-col items-center justify-center p-2 md:p-4">
+            <div class="w-full max-w-[340px] bg-white shadow-2xl rounded-sm border-t-8 border-[#8B1E1E] relative p-4 md:p-6 flex flex-col items-center fade-in my-auto">
+                
+                <div class="corner-decoration top-left"></div>
+                <div class="corner-decoration top-right"></div>
+
+                <div class="self-stretch flex justify-between items-end border-b border-gray-200 pb-2 mb-2 md:mb-4 bg-[#8B1E1E] text-white -mx-4 -mt-4 md:-mx-6 md:-mt-6 px-4 py-3 md:px-6 md:py-4 rounded-t-sm">
+                    <span id="current-day-name" class="text-base md:text-lg font-bold font-serif-display uppercase">...</span>
+                    <div class="text-right">
+                        <span class="text-[10px] md:text-xs text-[#D4AF37] block opacity-80 uppercase tracking-widest">Dương Lịch</span>
+                        <span id="current-month-year" class="text-xs md:text-sm font-semibold">...</span>
+                    </div>
+                </div>
+
+                <div class="my-1 md:my-2">
+                    <span id="current-date-num" class="text-[80px] md:text-[120px] leading-none font-bold text-[#8B1E1E] font-serif-display drop-shadow-sm transition-all duration-300">--</span>
+                </div>
+
+				<div id="lunar-container" class="mt-1 mb-4 md:mt-2 md:mb-6 px-4 py-1.5 md:px-6 md:py-2.5 rounded-full border border-[#D4AF37] bg-[#FFF8E1] text-[#8B1E1E] flex items-center gap-2 shadow-sm">
+					<i class="fa-solid fa-moon text-sm md:text-base"></i>
+					
+					<span id="current-lunar-date" class="text-xl md:text-2xl font-serif-display font-bold tracking-wide">--/--</span>
+					
+					<span class="text-xs md:text-sm font-sans text-gray-500 uppercase tracking-wide ml-1 font-medium">Âm lịch</span>
+				</div>
+
+				<div id="fengshui-container" class="w-full flex flex-col items-center gap-2 mb-4 opacity-0 transition-opacity duration-300">
+					
+					<div class="text-xs md:text-sm font-medium text-gray-600 bg-gray-100 px-3 py-1.5 rounded-md border border-gray-200 text-center w-full">
+						<p>Năm <span id="lunar-year-gz" class="font-bold text-[#8B1E1E]">--</span> 
+						   - Tháng <span id="lunar-month-gz" class="font-bold text-[#8B1E1E]">--</span></p>
+						<p>Ngày <span id="lunar-day-gz" class="font-bold text-[#8B1E1E]">--</span></p>
+					</div>
+
+					<div class="flex flex-wrap justify-center gap-2 text-[11px] md:text-xs">
+						<span id="lunar-stars" class="font-medium px-2 py-1 rounded bg-yellow-50 text-yellow-700 border border-yellow-200">--</span>
+						<span id="lunar-caishen" class="font-medium px-2 py-1 rounded bg-green-50 text-green-700 border border-green-200">--</span>
+						<span id="lunar-xishen" class="font-medium px-2 py-1 rounded bg-pink-50 text-pink-700 border border-pink-200">--</span>
+					</div>
+
+					<div class="w-full text-left text-[10px] md:text-[11px] bg-white border border-gray-100 p-2 rounded shadow-sm">
+						<p class="mb-1"><span class="font-bold text-green-600">Cát thần:</span> <span id="lunar-jishen" class="text-gray-600">--</span></p>
+						<p><span class="font-bold text-red-600">Hung sát:</span> <span id="lunar-xiongsha" class="text-gray-600">--</span></p>
+					</div>
+
+				</div>
+
+                <div class="w-full h-px bg-gray-200 mb-4 md:mb-6 relative flex justify-center">
+                    <span class="bg-white px-2 absolute -top-3 text-gray-400 text-sm">
+                        <i class="fa-solid fa-book-open"></i>
+                    </span>
+                </div>
+
+                <div id="event-name" class="text-center text-lg md:text-xl font-serif-display text-[#8B1E1E] font-bold mb-3 md:mb-4 min-h-[3rem] flex items-center justify-center transition-all">
+                    Đang tải...
+                </div>
+
+                <div id="chant-container" class="w-full bg-red-50 border border-red-100 rounded-lg p-2 md:p-3 flex justify-between items-center transition-all duration-300">
+                    <div class="flex items-center gap-2 text-gray-700">
+                        <i class="fa-solid fa-heart-pulse text-[#8B1E1E]"></i>
+                        <span class="text-[10px] md:text-xs font-bold uppercase tracking-wide">SỐ BIẾN TỐI ĐA</span>
+                    </div>
+                    <span id="chant-count" class="text-xl md:text-2xl font-serif-display font-bold text-[#8B1E1E]">--</span>
+                </div>
+                <div id="note-container" class="w-full mt-3 pt-3 border-t border-dashed border-gray-300 hidden fade-in">
+                    <div class="flex items-start gap-2 text-gray-600">
+                        <i class="fa-regular fa-note-sticky mt-1 text-[#D4AF37]"></i>
+                        <div class="flex-1">
+                            <span class="text-[10px] uppercase font-bold text-gray-400 block mb-1">Ghi chú</span>
+                            <p id="note-content" class="text-sm font-sans text-gray-700 italic leading-relaxed"></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <div class="bg-white border-t border-gray-200 shadow-[0_-5px_15px_rgba(0,0,0,0.05)] z-20 shrink-0">
+			<div class="px-3 md:px-4 py-2 bg-gray-50 border-b border-gray-100 flex justify-between items-center gap-2">
+				<button type="button" id="btn-quick-date-picker"
+					class="quick-date-btn px-2.5 md:px-3 py-1.5 rounded-lg text-[10px] md:text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0"
+					title="Bấm để mở lịch chọn ngày nhanh">
+					<i class="fa-solid fa-calendar-days text-[#D4AF37]"></i>
+					<span>CHỌN NGÀY CẦN XEM</span>
+					<i class="fa-solid fa-caret-down text-[10px] text-[#D4AF37]"></i>
+				</button>
+				<div class="flex items-center gap-2 md:gap-3 shrink-0">
+					<!-- Nút Hôm Nay -->
+					<button type="button" id="btn-return-today" class="px-2.5 py-1.5 bg-[#8B1E1E]/10 text-[#8B1E1E] text-[10px] md:text-xs font-bold rounded-md hover:bg-[#8B1E1E]/20 active:scale-95 transition-all flex items-center gap-1.5">
+						<i class="fa-solid fa-calendar-day"></i>HÔM NAY
+					</button>
+					<button type="button" id="strip-month-label" class="text-[10px] md:text-xs font-bold text-[#8B1E1E] hover:underline cursor-pointer bg-transparent border-0 p-0" title="Chọn tháng / năm khác">--</button>
+				</div>
+			</div>
+            
+            <div class="relative w-full flex items-center bg-gray-50/50 h-12 md:h-16">
+                <button id="strip-prev-btn" class="h-full w-10 bg-white border-r border-gray-100 flex items-center justify-center text-gray-400 hover:text-[#8B1E1E] hover:bg-gray-50 transition shrink-0 z-10 shadow-sm active:bg-gray-200">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+
+                <div id="date-strip" class="flex-1 h-full flex items-center overflow-x-auto no-scrollbar snap-x-mandatory px-2 gap-2 scroll-smooth">
+                    </div>
+
+                <button id="strip-next-btn" class="h-full w-10 bg-white border-l border-gray-100 flex items-center justify-center text-gray-400 hover:text-[#8B1E1E] hover:bg-gray-50 transition shrink-0 z-10 shadow-sm active:bg-gray-200">
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>
+            </div>
+        </div>
+
+        <footer class="bg-[#2c1306] text-white pt-2 px-6 flex justify-between items-center shrink-0 relative z-30 pb-[calc(0.5rem+env(safe-area-inset-bottom))] md:py-2">
+            <button id="prev-btn" class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center hover:bg-[#8B1E1E] transition active:scale-95">
+                <i class="fa-solid fa-chevron-left"></i>
+            </button>
+            
+            <div class="flex flex-col items-center cursor-pointer select-none active:scale-95 transition" id="month-display-container">
+                <span class="text-xL md:text-sm text-[#D4AF37] uppercase tracking-[0.2em] mb-1 font-semibold">Tháng dương lịch</span>
+                <div class="flex items-center gap-2 text-4xl font-serif-display font-bold">
+                    <i class="fa-regular fa-calendar text-[#D4AF37]"></i>
+                    <span id="footer-month-display">--</span>
+                </div>
+            </div>
+
+            <button id="next-btn" class="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center hover:bg-[#8B1E1E] transition active:scale-95">
+                <i class="fa-solid fa-chevron-right"></i>
+            </button>
+        </footer>
+
+		<div id="month-selector-modal" class="fixed inset-0 bg-black/50 z-40 hidden flex items-end md:items-center justify-center transition-opacity duration-300 opacity-0">
+			<div class="bg-white w-full md:w-[360px] rounded-t-2xl md:rounded-2xl shadow-2xl overflow-hidden transform transition-transform duration-300 translate-y-full md:translate-y-0 scale-95 md:scale-100 flex flex-col max-h-[85vh]">
+				
+				<div class="bg-[#8B1E1E] text-[#D4AF37] p-4 flex justify-between items-center relative h-14 shrink-0">
+					<button id="modal-back-btn" class="hidden w-8 h-8 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition absolute left-3 z-10">
+						<i class="fa-solid fa-arrow-left text-sm"></i>
+					</button>
+					
+					<span id="modal-title" class="font-serif-display font-bold text-sm md:text-base uppercase absolute left-4 z-0">Chọn Tháng</span>
+					
+					<div id="modal-year-controls" class="flex items-center gap-2 absolute left-1/2 -translate-x-1/2">
+						<button id="modal-prev-year" class="w-8 h-8 flex items-center justify-center hover:bg-white/10 rounded-full transition"><i class="fa-solid fa-chevron-left text-sm"></i></button>
+						<span id="modal-year-display" class="font-serif-display font-bold text-lg md:text-xl w-14 text-center">2026</span>
+						<button id="modal-next-year" class="w-8 h-8 flex items-center justify-center hover:bg-white/10 rounded-full transition"><i class="fa-solid fa-chevron-right text-sm"></i></button>
+					</div>
+
+					<button type="button" id="modal-day-title" class="hidden font-serif-display font-bold text-base md:text-lg absolute left-1/2 -translate-x-1/2 uppercase tracking-wide whitespace-nowrap hover:underline cursor-pointer bg-transparent border-0 text-[#D4AF37]" title="Bấm để chọn tháng / năm khác">Tháng 6/2026</button>
+
+					<button id="close-modal-btn" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition absolute right-3 z-10">
+						<i class="fa-solid fa-xmark"></i>
+					</button>
+				</div>
+
+				<div id="month-grid" class="p-4 grid grid-cols-3 gap-3 overflow-y-auto no-scrollbar"></div>
+				
+				<div id="day-grid-container" class="hidden p-4 overflow-y-auto no-scrollbar flex-col">
+					<div class="grid grid-cols-7 gap-1 text-center text-[10px] md:text-xs font-bold text-gray-400 mb-2 border-b pb-2">
+						<div class="text-red-500">CN</div><div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div class="text-red-500">T7</div>
+					</div>
+					<div id="day-grid" class="grid grid-cols-7 gap-1 md:gap-2"></div>
+				</div>
+
+			</div>
+		</div>
+        
+        <div id="loading" class="absolute inset-0 bg-[#fdfbf7] z-50 flex flex-col items-center justify-center transition-opacity duration-300 p-6 text-center">
+            <div id="spinner" class="animate-spin rounded-full h-12 w-12 border-b-2 border-[#8B1E1E] mb-4"></div>
+            <p id="loading-text" class="text-[#8B1E1E] font-serif-display text-lg">Đang tải dữ liệu...</p>
+            <p id="error-detail" class="text-gray-500 text-sm mt-2 hidden"></p>
+            <button id="retry-btn" class="hidden mt-4 px-6 py-2 bg-[#8B1E1E] text-white rounded-full hover:bg-red-800 transition shadow-lg">Thử lại</button>
+        </div>
+    </div>
+
+    <script>
+        // --- CẤU HÌNH ---
+        const GIST_URL = 'https://gist.githubusercontent.com/kieunhi050595-star/673b962e36c25feaf4cb6e0b45887233/raw/2026.txt';
+        
+        let appState = {
+            currentDate: new Date(), 
+            lunarCatalog: {}, // Từ điển lưu sự kiện theo ngày Âm (VD: '15/04')
+            solarCatalog: {}, // Từ điển lưu sự kiện theo ngày Dương (VD: '01/01')
+            isLoading: true
+        };
+
+        let modalYearSelection = new Date().getFullYear();
+
+		// --- TỪ ĐIỂN DỊCH THUẬT LUNAR ĐẦY ĐỦ ---
+		const LUNAR_DICT = {
+			// Thập nhị thần (Hoàng đạo / Hắc đạo)
+			tianShen: {
+				'青龙': 'Thanh Long (Hoàng Đạo)', 
+				'明堂': 'Minh Đường (Hoàng Đạo)', 
+				'天刑': 'Thiên Hình (Hắc Đạo)',
+				'朱雀': 'Chu Tước (Hắc Đạo)', 
+				'金匮': 'Kim Quỹ (Hoàng Đạo)', 
+				'天德': 'Thiên Đức (Hoàng Đạo)',
+				'白虎': 'Bạch Hổ (Hắc Đạo)', 
+				'玉堂': 'Ngọc Đường (Hoàng Đạo)', 
+				'天牢': 'Thiên Lao (Hắc Đạo)',
+				'玄武': 'Huyền Vũ (Hắc Đạo)', 
+				'司命': 'Tư Mệnh (Hoàng Đạo)', 
+				'勾陈': 'Câu Trận (Hắc Đạo)'
+			},
+			// Hướng (Dùng chung cho Tài Thần, Hỷ Thần)
+			position: {
+				'正东': 'Chính Đông', '正西': 'Chính Tây', '正南': 'Chính Nam', '正北': 'Chính Bắc',
+				'东南': 'Đông Nam', '东北': 'Đông Bắc', '西南': 'Tây Nam', '西北': 'Tây Bắc', '中': 'Trung Tâm'
+			},
+			// Thiên Can
+			can: {
+				'甲': 'Giáp', '乙': 'Ất', '丙': 'Bính', '丁': 'Đinh', '戊': 'Mậu',
+				'己': 'Kỷ', '庚': 'Canh', '辛': 'Tân', '壬': 'Nhâm', '癸': 'Quý'
+			},
+			// Địa Chi
+			chi: {
+				'子': 'Tý', '丑': 'Sửu', '寅': 'Dần', '卯': 'Mão', '辰': 'Thìn', '巳': 'Tỵ',
+				'午': 'Ngọ', '未': 'Mùi', '申': 'Thân', '酉': 'Dậu', '戌': 'Tuất', '亥': 'Hợi'
+			},
+			// CÁT THẦN (Hơn 50 sao tốt phổ biến)
+			jiShen: {
+				'天德': 'Thiên Đức', '月德': 'Nguyệt Đức', '天恩': 'Thiên Ân', '天赦': 'Thiên Xá',
+				'母仓': 'Mẫu Thương', '三合': 'Tam Hợp', '六合': 'Lục Hợp', '天喜': 'Thiên Hỷ',
+				'月恩': 'Nguyệt Ân', '四相': 'Tứ Tướng', '敬安': 'Kính An', '普护': 'Phổ Hộ',
+				'福生': 'Phúc Sinh', '月德合': 'Nguyệt Đức Hợp', '天德合': 'Thiên Đức Hợp', 
+				'守日': 'Thủ Nhật', '吉期': 'Cát Kỳ', '鸣吠': 'Minh Phệ', '鸣吠对': 'Minh Phệ Đối',
+				'时德': 'Thời Đức', '阳德': 'Dương Đức', '阴德': 'Âm Đức', '福德': 'Phúc Đức',
+				'天医': 'Thiên Y', '临日': 'Lâm Nhật', '益后': 'Ích Hậu', '续世': 'Tục Thế',
+				'王日': 'Vương Nhật', '建日': 'Kiến Nhật', '驿马': 'Dịch Mã', '天仓': 'Thiên Thương',
+				'要安': 'Yếu An', '五富': 'Ngũ Phú', '六仪': 'Lục Nghi', '官日': 'Quan Nhật',
+				'相日': 'Tướng Nhật', '宝光': 'Bảo Quang', '天愿': 'Thiên Nguyện', '岁德': 'Tuế Đức',
+				'岁德合': 'Tuế Đức Hợp', '解神': 'Giải Thần', '圣心': 'Thánh Tâm', '生气': 'Sinh Khí'
+			},
+			// HUNG SÁT (Hơn 50 sao xấu phổ biến)
+			xiongSha: {
+				'劫煞': 'Kiếp Sát', '灾煞': 'Tai Sát', '月破': 'Nguyệt Phá', '大耗': 'Đại Hao', 
+				'小耗': 'Tiểu Hao', '五鬼': 'Ngũ Quỷ', '天狗': 'Thiên Cẩu', '白虎': 'Bạch Hổ', 
+				'死神': 'Tử Thần', '天刑': 'Thiên Hình', '九空': 'Cửu Không', '朱雀': 'Chu Tước', 
+				'孤辰': 'Cô Thần', '寡宿': 'Quả Tú', '勾陈': 'Câu Trận', '月害': 'Nguyệt Hại', 
+				'月虚': 'Nguyệt Hư', '四击': 'Tứ Kích', '月煞': 'Nguyệt Sát', '月客': 'Nguyệt Khách',
+				'归忌': 'Quy Kỵ', '血支': 'Huyết Chi', '血忌': 'Huyết Kỵ', '游祸': 'Du Họa', 
+				'往亡': 'Vãng Vong', '厌对': 'Yếm Đối', '招摇': 'Chiêu Diêu', '八专': 'Bát Chuyên',
+				'触水龙': 'Xúc Thủy Long', '河魁': 'Hà Khôi', '孤阳': 'Cô Dương', '绝阴': 'Tuyệt Âm',
+				'五虚': 'Ngũ Hư', '天吏': 'Thiên Lại', '致死': 'Trí Tử', '天贼': 'Thiên Tặc',
+				'地贼': 'Địa Tặc', '咸池': 'Hàm Trì', '重日': 'Trùng Nhật', '复日': 'Phục Nhật',
+				'玄武': 'Huyền Vũ', '大时': 'Đại Thời', '大败': 'Đại Bại', '白虎中': 'Bạch Hổ Trung'
+			}
+		};
+
+		// Hàm hỗ trợ dịch Can Chi
+		function translateGanZhi(ganZhiStr) {
+			if (!ganZhiStr || ganZhiStr.length < 2) return ganZhiStr;
+			const can = LUNAR_DICT.can[ganZhiStr.charAt(0)] || ganZhiStr.charAt(0);
+			const chi = LUNAR_DICT.chi[ganZhiStr.charAt(1)] || ganZhiStr.charAt(1);
+			return `${can} ${chi}`;
+		}
+
+		// Hàm hỗ trợ dịch mảng Thần Sát (tự động gom các sao không dịch được vào console để bạn dễ bổ sung)
+		function translateStars(starArray, dictMap) {
+			if (!starArray || starArray.length === 0) return "Không có";
+			return starArray.map(star => {
+				if (dictMap[star]) {
+					return dictMap[star];
+				} else {
+					// In ra console những sao chưa có trong từ điển để bạn copy lên tra Google/Hán Việt
+					console.log(`Chưa có dịch thuật cho sao: ${star}`);
+					return star; // Tạm thời vẫn in tiếng Trung ra màn hình
+				}
+			}).join(', ');
+		}
+		
+        // --- HELPER: Tính ngày Âm lịch ---
+        function getLunarDateString(dateObj) {
+            try {
+                const lunar = Lunar.fromDate(dateObj);
+                const d = lunar.getDay();
+                const m = Math.abs(lunar.getMonth());
+                const dayStr = d < 10 ? '0' + d : d;
+                const monthStr = m < 10 ? '0' + m : m;
+                return `${dayStr}/${monthStr}`; // Cố định trả về DD/MM
+            } catch (e) {
+                console.error("Lỗi tính lịch Âm:", e);
+                return "--/--";
+            }
+        }
+
+        // --- BỘ PHÂN TÍCH THÔNG MINH ---
+        // Biến file txt tĩnh thành Quy luật sự kiện trọn đời
+        function parseMarkdownTable(text) {
+            const lines = text.split('\n');
+            const lunarCat = {};
+            const solarCat = {};
+
+            lines.forEach(line => {
+                const trimmedLine = line.trim();
+                if (!trimmedLine.startsWith('|') || trimmedLine.includes('---')) return;
+
+                const cols = trimmedLine.split('|').map(c => c.trim());
+                if (cols.length < 6) return;
+
+                const clean = (str) => str ? str.replace(/\*\*/g, '').trim() : "";
+
+                const dateRaw = clean(cols[1]);     // Dương lịch
+                const lunarDate = clean(cols[3]);   // Âm lịch
+                const eventRaw = clean(cols[4]);    // Tên sự kiện
+                const countRaw = clean(cols[5]);    // Số biến
+                const noteRaw  = cols[6] ? clean(cols[6]) : "";    
+
+                // Bỏ qua dòng tiêu đề
+                if (dateRaw.toLowerCase().includes('dương lịch') || dateRaw.toLowerCase().includes('ngày')) return;
+
+                const countMatch = countRaw.match(/(\d+)/);
+                const count = countMatch ? parseInt(countMatch[0]) : 0;
+                const hasEvent = eventRaw !== "..." && eventRaw !== "";
+
+                // Nếu dòng có sự kiện hoặc có quy định số biến
+                if (hasEvent || count > 0) {
+                    const eventData = {
+                        event: eventRaw === "..." ? "Ngày Lễ/Rằm/Mùng 1" : eventRaw,
+                        count: count,
+                        note: noteRaw
+                    };
+
+                    // Phân loại: Sự kiện Âm lịch hay Dương lịch?
+                    // Nếu tên sự kiện có chữ "Dương", "Quốc khánh", "Giải phóng", "Quốc tế" -> Ngày Dương
+                    let isSolarEvent = eventRaw.toLowerCase().includes('dương') || 
+                                       eventRaw.toLowerCase().includes('quốc khánh') || 
+                                       eventRaw.toLowerCase().includes('giải phóng') || 
+                                       eventRaw.toLowerCase().includes('quốc tế');
+
+                    if (isSolarEvent) {
+                        let sParts = dateRaw.split('/');
+                        if (sParts.length >= 2) {
+                            let sKey = `${sParts[0].padStart(2, '0')}/${sParts[1].padStart(2, '0')}`;
+                            solarCat[sKey] = eventData;
+                        }
+                    } else {
+                        // Mặc định các ngày của PMTL đều tính theo Âm Lịch
+                        if (lunarDate && lunarDate !== "...") {
+                            let lParts = lunarDate.split('/');
+                            if (lParts.length >= 2) {
+                                let lKey = `${lParts[0].padStart(2, '0')}/${lParts[1].padStart(2, '0')}`;
+                                lunarCat[lKey] = eventData;
+                            }
+                        }
+                    }
+                }
+            });
+
+            return { lunarCat, solarCat };
+        }
+
+        // --- TÌM SỰ KIỆN CHO MỘT NGÀY BẤT KỲ ---
+        function getEventForDate(dateObj) {
+            // 1. Kiểm tra Lễ Dương Lịch trước
+            const sd = dateObj.getDate().toString().padStart(2, '0');
+            const sm = (dateObj.getMonth() + 1).toString().padStart(2, '0');
+            const sKey = `${sd}/${sm}`;
+            if (appState.solarCatalog[sKey]) return appState.solarCatalog[sKey];
+
+            // 2. Kiểm tra Lễ Âm Lịch
+            const lunarKey = getLunarDateString(dateObj); 
+            if (appState.lunarCatalog[lunarKey]) return appState.lunarCatalog[lunarKey];
+
+            return null; // Không có sự kiện
+        }
+
+        const LICH_CATALOG_CACHE_KEY = 'vouy_lich_lpdshv_catalog_v1';
+
+        function applyCatalogTextAndRender(text) {
+            const catalogs = parseMarkdownTable(text);
+            appState.lunarCatalog = catalogs.lunarCat;
+            appState.solarCatalog = catalogs.solarCat;
+            appState.currentDate = new Date();
+            renderAll();
+        }
+
+        // --- KHỞI TẠO ỨNG DỤNG ---
+        async function initApp() {
+			const loadingDiv = document.getElementById('loading');
+			const loadingText = document.getElementById('loading-text');
+			const errorDetail = document.getElementById('error-detail');
+			const retryBtn = document.getElementById('retry-btn');
+
+			let cachedText = '';
+			try {
+				cachedText = localStorage.getItem(LICH_CATALOG_CACHE_KEY) || '';
+			} catch (_e) {}
+
+			try {
+				const controller = typeof AbortController === 'function' ? new AbortController() : null;
+				const timeoutId = controller ? setTimeout(() => controller.abort(), 7000) : null;
+				let response;
+				try {
+					response = await fetch(GIST_URL, {
+						cache: 'no-store',
+						headers: { 'Accept': 'text/plain;charset=utf-8' },
+						signal: controller ? controller.signal : undefined
+					});
+				} finally {
+					if (timeoutId) clearTimeout(timeoutId);
+				}
+
+				if (!response || !response.ok) throw new Error(`Lỗi mạng: ${response ? response.status : 'timeout'}`);
+
+				const text = await response.text();
+				if (!text || text.trim().length < 20) throw new Error('Dữ liệu lịch trống');
+
+				try {
+					localStorage.setItem(LICH_CATALOG_CACHE_KEY, text);
+				} catch (_e) {}
+
+				applyCatalogTextAndRender(text);
+
+				loadingDiv.style.opacity = '0';
+				setTimeout(() => loadingDiv.remove(), 500);
+			} catch (error) {
+				if (cachedText && cachedText.trim().length >= 20) {
+					try {
+						applyCatalogTextAndRender(cachedText);
+						loadingDiv.style.opacity = '0';
+						setTimeout(() => loadingDiv.remove(), 500);
+						return;
+					} catch (_cacheErr) {}
+				}
+                console.error("App Error:", error);
+                document.getElementById('spinner').style.display = 'none';
+                loadingText.textContent = "Không thể đọc file dữ liệu!";
+                loadingText.className = "text-red-600 font-bold text-xl mb-1";
+                errorDetail.textContent = `Chi tiết: ${error.message}`;
+                errorDetail.classList.remove('hidden');
+                retryBtn.classList.remove('hidden');
+            }
+        }
+
+        // --- RENDER & LOGIC ---
+        function renderAll() {
+            document.getElementById('header-year-display').textContent = `Lịch LPDSHV Năm ${appState.currentDate.getFullYear()}`;
+            renderMainCard();
+            renderDateStrip();
+            renderFooter();
+        }
+
+		function renderMainCard() {
+			const dayNames = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+			
+			document.getElementById('current-day-name').textContent = dayNames[appState.currentDate.getDay()];
+			document.getElementById('current-month-year').textContent = `Tháng ${appState.currentDate.getMonth() + 1} / ${appState.currentDate.getFullYear()}`;
+			
+			const dayNum = appState.currentDate.getDate();
+			document.getElementById('current-date-num').textContent = dayNum < 10 ? `0${dayNum}` : dayNum;
+			
+			const chantContainer = document.getElementById('chant-container');
+			const eventEl = document.getElementById('event-name');
+			const lunarEl = document.getElementById('current-lunar-date');
+			const chantEl = document.getElementById('chant-count');
+			const noteContainer = document.getElementById('note-container');
+			const noteContent = document.getElementById('note-content');
+
+			// --- LOGIC LẤY DỮ LIỆU PHONG THỦY TỪ LUNAR.JS ---
+			try {
+				const lunarObj = Lunar.fromDate(appState.currentDate);
+				
+				// 1. Ngày Âm
+				const d = lunarObj.getDay();
+				const m = Math.abs(lunarObj.getMonth());
+				document.getElementById('current-lunar-date').textContent = `${d < 10 ? '0'+d : d}/${m < 10 ? '0'+m : m}`;
+
+				// 2. Can Chi (Năm, Tháng, Ngày)
+				document.getElementById('lunar-year-gz').textContent = translateGanZhi(lunarObj.getYearInGanZhi());
+				document.getElementById('lunar-month-gz').textContent = translateGanZhi(lunarObj.getMonthInGanZhi());
+				document.getElementById('lunar-day-gz').textContent = translateGanZhi(lunarObj.getDayInGanZhi());
+
+				// 3. Hoàng Đạo / Hắc Đạo
+				const tianShenViet = LUNAR_DICT.tianShen[lunarObj.getDayTianShen()] || lunarObj.getDayTianShen();
+				const starEl = document.getElementById('lunar-stars');
+				starEl.textContent = tianShenViet;
+				starEl.className = tianShenViet.includes('Hoàng Đạo') 
+					? "font-medium px-2 py-1 rounded bg-yellow-50 text-yellow-700 border border-yellow-200" 
+					: "font-medium px-2 py-1 rounded bg-gray-100 text-gray-700 border border-gray-300";
+
+				// 4. Hướng Tài Thần & Hỷ Thần
+				const caiShenViet = LUNAR_DICT.position[lunarObj.getPositionCaiDesc()] || lunarObj.getPositionCaiDesc();
+				const xiShenViet = LUNAR_DICT.position[lunarObj.getPositionXiDesc()] || lunarObj.getPositionXiDesc();
+				
+				document.getElementById('lunar-caishen').textContent = `Tài thần: ${caiShenViet}`;
+				document.getElementById('lunar-xishen').textContent = `Hỷ thần: ${xiShenViet}`;
+
+				// 5. Cát Thần & Hung Sát
+				const jiShenList = lunarObj.getDayJiShen();
+				const xiongShaList = lunarObj.getDayXiongSha();
+				
+				document.getElementById('lunar-jishen').textContent = translateStars(jiShenList, LUNAR_DICT.jiShen);
+				document.getElementById('lunar-xiongsha').textContent = translateStars(xiongShaList, LUNAR_DICT.xiongSha);
+
+				// Hiển thị container
+				document.getElementById('fengshui-container').style.display = 'flex';
+				// Đợi 1 tick để animation mượt mà
+				setTimeout(() => { document.getElementById('fengshui-container').style.opacity = '1'; }, 50);
+				
+			} catch (e) {
+				console.error("Lỗi trích xuất Lunar:", e);
+				document.getElementById('current-lunar-date').textContent = "--/--";
+				document.getElementById('fengshui-container').style.display = 'none';
+				document.getElementById('fengshui-container').style.opacity = '0';
+			}
+
+			// Tra cứu sự kiện Động từ Từ Điển
+			const dataItem = getEventForDate(appState.currentDate);
+
+            if (dataItem) {
+                eventEl.textContent = dataItem.event || "Ngày lễ niệm tụng";
+                eventEl.classList.remove('text-gray-400', 'italic');
+                eventEl.classList.add('text-[#8B1E1E]', 'font-bold');
+
+                if (dataItem.count > 0) {
+                    chantEl.textContent = `${dataItem.count} biến`;
+                    chantContainer.style.opacity = '1';
+                    chantContainer.style.display = 'flex';
+                } else {
+                    chantContainer.style.display = 'none';
+                }
+
+                if (dataItem.note && dataItem.note !== "") {
+                    noteContent.textContent = dataItem.note;
+                    noteContainer.classList.remove('hidden'); 
+                } else {
+                    noteContainer.classList.add('hidden');   
+                }
+            } else {
+                eventEl.textContent = "Không có sự kiện";
+                eventEl.classList.remove('text-[#8B1E1E]', 'font-bold');
+                eventEl.classList.add('text-gray-400', 'italic');
+                chantContainer.style.display = 'none';
+                noteContainer.classList.add('hidden'); 
+            }
+            
+            const card = document.querySelector('.fade-in');
+            card.style.animation = 'none';
+            card.offsetHeight; 
+            card.style.animation = null; 
+        }
+
+        function renderDateStrip() {
+            const strip = document.getElementById('date-strip');
+            strip.innerHTML = ''; 
+
+            const current = new Date(appState.currentDate);
+            const currentMonth = current.getMonth(); 
+            const currentYear = current.getFullYear();
+
+            document.getElementById('strip-month-label').textContent = `Tháng ${currentMonth + 1}/${currentYear}`;
+
+            const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+            const dayNamesShort = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+
+            for (let i = 1; i <= daysInMonth; i++) {
+                const loopDate = new Date(currentYear, currentMonth, i);
+                const isSelected = i === current.getDate();
+                
+                const lunarShortStr = getLunarDateString(loopDate).split('/')[0];
+                const lunarShort = lunarShortStr + ' AL';
+                
+                const eventData = getEventForDate(loopDate);
+                const eventDot = eventData ? `<div class="absolute top-1 right-1 w-1.5 h-1.5 bg-red-500 rounded-full shadow-sm"></div>` : '';
+
+                const el = document.createElement('div');
+                // Thu nhỏ thêm trên mobile: w-12, h-11, rounded-md
+                el.className = `snap-center shrink-0 w-12 md:w-16 h-11 md:h-14 rounded-md md:rounded-lg flex flex-col items-center justify-center cursor-pointer transition-all duration-200 border-2 select-none relative ${
+                    isSelected 
+                    ? 'bg-[#8B1E1E] border-[#8B1E1E] shadow-md transform scale-105 z-10' 
+                    : 'bg-white border-transparent hover:border-red-200'
+                }`;
+
+                el.innerHTML = `
+                    ${eventDot}
+                    <span class="text-[8px] md:text-[9px] font-bold leading-none mb-0.5 ${isSelected ? 'text-[#D4AF37]' : 'text-gray-400'}">${dayNamesShort[loopDate.getDay()]}</span>
+                    <span class="text-base md:text-lg font-serif-display font-bold leading-none ${isSelected ? 'text-white' : 'text-gray-700'}">${i < 10 ? '0'+i : i}</span>
+                    <div class="mt-1 px-1.5 py-[1px] rounded-full ${isSelected ? 'bg-[#D4AF37] text-[#8B1E1E]' : 'bg-gray-100 text-gray-500'}">
+                        <span class="text-[7px] md:text-[8px] font-medium block leading-none">${lunarShort}</span>
+                    </div>
+                `;
+
+                el.onclick = () => {
+                    appState.currentDate = new Date(loopDate); 
+                    renderAll();
+                };
+
+                strip.appendChild(el);
+
+                if (isSelected) {
+                    setTimeout(() => { el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' }); }, 10);
+                }
+            }
+        }
+
+        function renderFooter() {
+             const d = appState.currentDate;
+             document.getElementById('footer-month-display').textContent = `${d.getMonth() + 1 < 10 ? '0'+(d.getMonth() + 1) : d.getMonth() + 1}`;
+        }
+
+        // --- LOGIC CHUYỂN THÁNG KHÔNG GIỚI HẠN NĂM ---
+        function navigateMonth(direction) {
+            const current = new Date(appState.currentDate);
+            current.setMonth(current.getMonth() + direction);
+            appState.currentDate = current;
+            renderAll();
+        }
+
+        document.getElementById('prev-btn').addEventListener('click', () => navigateMonth(-1));
+        document.getElementById('next-btn').addEventListener('click', () => navigateMonth(1));
+
+        // --- LOGIC POPUP CHỌN THÁNG / NGÀY ---
+        let modalMonthSelection = 0;
+
+        const modal = document.getElementById('month-selector-modal');
+        const modalContent = modal.querySelector('div');
+        const monthGrid = document.getElementById('month-grid');
+        const dayGridContainer = document.getElementById('day-grid-container');
+        const dayGrid = document.getElementById('day-grid');
+        
+        const modalBackBtn = document.getElementById('modal-back-btn');
+        const modalTitle = document.getElementById('modal-title');
+        const modalYearControls = document.getElementById('modal-year-controls');
+        const modalDayTitle = document.getElementById('modal-day-title');
+
+        function toggleModal(show, initialMode = 'month') {
+            if (show) {
+                modalYearSelection = appState.currentDate.getFullYear();
+                if (initialMode === 'day') {
+                    showDayView(appState.currentDate.getMonth()); // Mở thẳng bảng chọn ngày của tháng hiện tại
+                } else {
+                    showMonthView(); // Mở màn hình chọn Tháng / Năm
+                }
+                modal.classList.remove('hidden');
+                setTimeout(() => {
+                    modal.classList.remove('opacity-0');
+                    modalContent.classList.remove('translate-y-full', 'scale-95');
+                }, 10);
+            } else {
+                modal.classList.add('opacity-0');
+                modalContent.classList.add('translate-y-full', 'scale-95');
+                setTimeout(() => { modal.classList.add('hidden'); }, 300);
+            }
+        }
+
+        // Chế độ 1: Hiển thị 12 Tháng
+        function showMonthView() {
+            monthGrid.classList.remove('hidden');
+            dayGridContainer.classList.add('hidden');
+            dayGridContainer.classList.remove('flex');
+            
+            modalBackBtn.classList.add('hidden');
+            modalTitle.classList.remove('hidden');
+            modalYearControls.classList.remove('hidden');
+            modalDayTitle.classList.add('hidden');
+            
+            renderMonthGrid();
+        }
+
+        // Chế độ 2: Hiển thị Tờ Lịch của 1 Tháng cụ thể
+        function showDayView(monthIndex) {
+            modalMonthSelection = monthIndex;
+            
+            monthGrid.classList.add('hidden');
+            dayGridContainer.classList.remove('hidden');
+            dayGridContainer.classList.add('flex');
+            
+            modalBackBtn.classList.remove('hidden');
+            modalTitle.classList.add('hidden');
+            modalYearControls.classList.add('hidden');
+            modalDayTitle.classList.remove('hidden');
+            
+            modalDayTitle.textContent = `THÁNG ${monthIndex + 1} / ${modalYearSelection}`;
+            
+            renderDayGrid();
+        }
+
+        function renderMonthGrid() {
+            document.getElementById('modal-year-display').textContent = modalYearSelection;
+            monthGrid.innerHTML = '';
+            
+            const currentM = appState.currentDate.getMonth();
+            const currentY = appState.currentDate.getFullYear();
+
+            for (let month = 0; month < 12; month++) {
+                const isCurrent = (month === currentM) && (modalYearSelection === currentY);
+                const btn = document.createElement('button');
+                
+                btn.className = `p-3 rounded-lg border flex flex-col items-center justify-center transition active:scale-95 ${
+                    isCurrent 
+                    ? 'bg-[#8B1E1E] text-white border-[#8B1E1E] shadow-md' 
+                    : 'bg-gray-50 text-gray-700 border-gray-200 hover:border-[#D4AF37] hover:bg-white'
+                }`;
+
+                btn.innerHTML = `
+                    <span class="text-xs uppercase opacity-70">Tháng</span>
+                    <span class="text-xl font-bold font-serif-display">${month + 1}</span>
+                    <span class="text-[10px] font-sans opacity-60">${modalYearSelection}</span>
+                `;
+
+                // Thay đổi: Khi bấm vào Tháng -> Mở màn hình chọn Ngày
+                btn.onclick = () => {
+                    showDayView(month);
+                };
+                monthGrid.appendChild(btn);
+            }
+        }
+
+        function renderDayGrid() {
+            dayGrid.innerHTML = '';
+            
+            const daysInMonth = new Date(modalYearSelection, modalMonthSelection + 1, 0).getDate();
+            const firstDayOfWeek = new Date(modalYearSelection, modalMonthSelection, 1).getDay(); 
+            
+            const today = new Date();
+            const isCurrentMonth = today.getFullYear() === modalYearSelection && today.getMonth() === modalMonthSelection;
+
+            // Render các ô trống đầu tháng
+            for (let i = 0; i < firstDayOfWeek; i++) {
+                const emptyDiv = document.createElement('div');
+                dayGrid.appendChild(emptyDiv);
+            }
+
+            // Render các nút chọn Ngày
+            for (let i = 1; i <= daysInMonth; i++) {
+                // Tạo đối tượng Date cho ngày đang xét để tra cứu sự kiện
+                const loopDate = new Date(modalYearSelection, modalMonthSelection, i);
+                
+                const isToday = isCurrentMonth && (i === today.getDate());
+                const isSelectedState = appState.currentDate.getFullYear() === modalYearSelection && 
+                                        appState.currentDate.getMonth() === modalMonthSelection && 
+                                        appState.currentDate.getDate() === i;
+
+                // Kiểm tra xem ngày này có dữ liệu sự kiện không
+                const hasEvent = getEventForDate(loopDate) !== null;
+
+                const btn = document.createElement('button');
+                
+                // Xây dựng class CSS theo thứ tự ưu tiên: 
+                // 1. Ngày đang chọn -> 2. Ngày hôm nay -> 3. Ngày có sự kiện -> 4. Ngày bình thường
+                let btnClass = `aspect-square flex items-center justify-center text-sm md:text-base transition-all font-semibold mx-auto w-8 h-8 md:w-10 md:h-10 `;
+                
+                if (isSelectedState) {
+                    btnClass += 'bg-[#8B1E1E] text-[#D4AF37] shadow-md rounded-lg border border-[#8B1E1E]';
+                } else if (isToday) {
+                    btnClass += 'border-2 border-[#8B1E1E] text-[#8B1E1E] bg-red-50 rounded-lg';
+                } else if (hasEvent) {
+                    // KHOANH ĐỎ cho ngày có sự kiện (bo tròn hoàn toàn thành hình tròn)
+                    btnClass += 'border border-red-500 text-red-600 rounded-full hover:bg-red-50';
+                } else {
+                    btnClass += 'text-gray-700 hover:bg-gray-100 active:bg-gray-200 rounded-lg';
+                }
+
+                btn.className = btnClass;
+                btn.textContent = i;
+                
+                btn.onclick = () => {
+                    appState.currentDate = new Date(modalYearSelection, modalMonthSelection, i);
+                    renderAll();
+                    toggleModal(false);
+                };
+                
+                dayGrid.appendChild(btn);
+            }
+        }
+
+        // Nút Back & tiêu đề tháng trong bảng ngày: Quay lại màn hình chọn Tháng / Năm
+        modalBackBtn.addEventListener('click', () => {
+            showMonthView();
+        });
+        modalDayTitle.addEventListener('click', () => {
+            showMonthView();
+        });
+
+        // Chọn năm trong Modal (Màn hình 1)
+        document.getElementById('modal-prev-year').addEventListener('click', () => {
+            modalYearSelection--;
+            renderMonthGrid();
+        });
+        document.getElementById('modal-next-year').addEventListener('click', () => {
+            modalYearSelection++;
+            renderMonthGrid();
+        });
+
+        document.getElementById('btn-quick-date-picker').addEventListener('click', () => toggleModal(true, 'day'));
+        document.getElementById('strip-month-label').addEventListener('click', () => toggleModal(true, 'month'));
+        document.getElementById('month-display-container').addEventListener('click', () => toggleModal(true, 'month'));
+        document.getElementById('close-modal-btn').addEventListener('click', () => toggleModal(false));
+        modal.addEventListener('click', (e) => { if (e.target === modal) toggleModal(false); });
+		
+		// --- LOGIC NÚT "HÔM NAY" ---
+        document.getElementById('btn-return-today').addEventListener('click', () => {
+            // Cập nhật lại ngày hiện tại bằng đúng thời gian thực của hệ thống
+            appState.currentDate = new Date(); 
+            
+            // Gọi hàm renderAll để vẽ lại toàn bộ giao diện theo ngày mới
+            renderAll();
+        });
+        document.getElementById('strip-prev-btn').addEventListener('click', () => {
+            document.getElementById('date-strip').scrollBy({ left: -100, behavior: 'smooth' });
+        });
+
+        document.getElementById('strip-next-btn').addEventListener('click', () => {
+            document.getElementById('date-strip').scrollBy({ left: 100, behavior: 'smooth' });
+        });
+
+        document.getElementById('retry-btn').addEventListener('click', () => { initApp(); });
+
+        // Swipe Gesture Main Card (Vuốt chuyển ngày liên tục qua các tháng/năm)
+        let touchStartX = 0;
+        let touchEndX = 0;
+        const mainCard = document.querySelector('main');
+        mainCard.addEventListener('touchstart', e => { touchStartX = e.changedTouches[0].screenX; }, {passive: true});
+        mainCard.addEventListener('touchend', e => { touchEndX = e.changedTouches[0].screenX; handleSwipe(); }, {passive: true});
+
+        function handleSwipe() {
+            if (Math.abs(touchEndX - touchStartX) < 50) return;
+            const newDate = new Date(appState.currentDate);
+            if (touchEndX < touchStartX) { 
+                newDate.setDate(newDate.getDate() + 1); // Vuốt trái -> Tiến
+            } else { 
+                newDate.setDate(newDate.getDate() - 1); // Vuốt phải -> Lùi
+            }
+            appState.currentDate = newDate;
+            renderAll();
+        }
+
+        document.addEventListener('DOMContentLoaded', initApp);
+    </script>
+
+    <!-- Cầu nối điều hướng Hệ sinh thái Vô Úy khi chạy trong iframe của vouy.io.vn -->
+    <script>
+    (function initVouyEcosystemLinks() {
+        if (!window.top || window.top === window) return;
+        let hasVouyHost = false;
+
+        function isTrustedHostOrigin(origin) {
+            if (!origin) return false;
+            try {
+                const host = new URL(origin).hostname.toLowerCase();
+                return host === 'vouy.io.vn' || host.endsWith('.vouy.io.vn') || host === 'localhost' || host === '127.0.0.1';
+            } catch (_e) {
+                return false;
+            }
+        }
+
+        window.addEventListener('message', (ev) => {
+            const data = ev && ev.data;
+            if (!data || data.type !== 'VOUY_HOST_PONG') return;
+            if (isTrustedHostOrigin(ev.origin)) {
+                hasVouyHost = true;
+            }
+        });
+
+        try {
+            window.top.postMessage({ type: 'VOUY_HOST_PING' }, '*');
+        } catch (_e) {}
+
+        document.addEventListener('click', (e) => {
+            if (!hasVouyHost) return;
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;
+            const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            if (!link) return;
+            try {
+                const targetUrl = new URL(link.href, window.location.href);
+                const host = targetUrl.hostname.toLowerCase();
+                if (host === window.location.hostname.toLowerCase()) return;
+                if (host === 'vouy.io.vn' || host.endsWith('.vouy.io.vn')) {
+                    e.preventDefault();
+                    window.top.postMessage({
+                        type: 'VOUY_NAVIGATE_ECOSYSTEM',
+                        url: targetUrl.href,
+                        title: (link.textContent || '').trim()
+                    }, '*');
+                }
+            } catch (_err) {}
+        });
+    })();
+    </script>
+</body>
+</html>

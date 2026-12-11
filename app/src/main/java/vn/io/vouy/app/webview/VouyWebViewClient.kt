@@ -219,10 +219,35 @@ class VouyWebViewClient(
         if (view == null || offlineFallbackServedForCurrentLoad) return
         val host = uri?.host?.lowercase().orEmpty()
         val path = uri?.path ?: "/"
-        if (host == "vouy.io.vn" && (path == "/" || path == "/index.html")) {
-            val html = snapshotStore.readIndexHtmlString() ?: return
+        if (path != "/" && path != "/index.html") return
+
+        val html: String?
+        val baseUrl: String
+        when (host) {
+            "vouy.io.vn" -> {
+                html = snapshotStore.readIndexHtmlString()
+                baseUrl = "https://vouy.io.vn/"
+            }
+            "lich.vouy.io.vn" -> {
+                html = snapshotStore.readRelativeHtmlString("lich/index.html")
+                baseUrl = "https://lich.vouy.io.vn/"
+            }
+            "niemkinh.vouy.io.vn" -> {
+                html = snapshotStore.readRelativeHtmlString("niemkinh/index.html")
+                baseUrl = "https://niemkinh.vouy.io.vn/"
+            }
+            "k.vouy.io.vn" -> {
+                html = snapshotStore.readRelativeHtmlString("kinhvan/index.html")
+                baseUrl = "https://k.vouy.io.vn/"
+            }
+            else -> {
+                html = null
+                baseUrl = ""
+            }
+        }
+        if (html != null && baseUrl.isNotEmpty()) {
             offlineFallbackServedForCurrentLoad = true
-            view.loadDataWithBaseURL("https://vouy.io.vn/", html, "text/html", "UTF-8", "https://vouy.io.vn/")
+            view.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", baseUrl)
         }
     }
 

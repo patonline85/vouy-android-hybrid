@@ -14,7 +14,7 @@
     <string name="shortcut_niemkinh_short">Niệm Kinh</string>
     <string name="shortcut_niemkinh_long">Tiện Ích Niệm Kinh</string>
 
-    <string name="offline_banner_text">Đang ở chế độ ngoại tuyến • Trang chủ &amp; Pháp thoại đã tải vẫn sẵn sàng</string>
+    <string name="offline_banner_text">Đang ngoại tuyến • Trang chủ, Tu Học &amp; Pháp thoại đã tải vẫn sẵn sàng</string>
     <string name="press_back_again">Nhấn quay lại thêm lần nữa để thoát Vô Úy</string>
     <string name="notif_channel_media_name">Trình phát Pháp Thoại Vô Úy</string>
 </resources>

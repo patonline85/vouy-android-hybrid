@@ -1,0 +1,1400 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+	<meta charset="UTF-8">
+	<!-- Viewport & PWA -->
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+	<meta name="theme-color" content="#8C4A4A">
+	<!-- Nhận diện chế độ truy cập riêng lẻ (ẩn thanh menu hệ sinh thái khi chạy trong iframe vouy hoặc App Android) -->
+	<script>
+	(function () {
+		var isEmbedded = false;
+		try { isEmbedded = window.self !== window.top; } catch (e) { isEmbedded = true; }
+		var isAndroidApp = Boolean(window.VouyNative) || /VouyAndroidApp/i.test(navigator.userAgent || '');
+		if (!isEmbedded && !isAndroidApp) {
+			document.documentElement.classList.add('vouy-standalone');
+		}
+	})();
+	</script>
+	<!-- Chế độ Sáng / Tối Vô Úy (Chạy sớm chống chớp trắng & đồng bộ với vouy.io.vn) -->
+	<script>
+	(function initNiemKinhTheme() {
+		var STORAGE_KEY = 'theme';
+		function getInitial() {
+			try {
+				if (window.VouyNative && typeof window.VouyNative.getResolvedTheme === 'function') {
+					var nt = window.VouyNative.getResolvedTheme();
+					if (nt === 'dark' || nt === 'light') return nt;
+				}
+			} catch (e) {}
+			try {
+				var saved = localStorage.getItem(STORAGE_KEY);
+				if (saved === 'dark' || saved === 'light') return saved;
+			} catch (e) {}
+			try {
+				if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+			} catch (e) {}
+			return 'light';
+		}
+		function updateUI(mode) {
+			var isDark = mode === 'dark';
+			var icon = document.getElementById('theme-icon');
+			var btn = document.getElementById('theme-toggle-btn');
+			if (icon) {
+				icon.className = isDark ? 'fas fa-sun text-[#F4C46B]' : 'fas fa-moon';
+			}
+			if (btn) {
+				btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+				btn.setAttribute('title', isDark ? 'Chuyển sang Chế độ Sáng' : 'Chuyển sang Chế độ Tối');
+			}
+		}
+		function syncChildIframes(mode) {
+			var frames = document.querySelectorAll('iframe');
+			for (var i = 0; i < frames.length; i++) {
+				try {
+					if (frames[i].contentWindow) {
+						frames[i].contentWindow.postMessage({ type: 'VOUY_THEME_CHANGE', theme: mode }, '*');
+					}
+				} catch (e) {}
+			}
+		}
+		function applyTheme(mode) {
+			var isDark = mode === 'dark';
+			var root = document.documentElement;
+			if (isDark) {
+				root.classList.add('dark');
+				root.classList.remove('light');
+				root.setAttribute('data-theme', 'dark');
+				root.style.colorScheme = 'dark';
+				root.style.backgroundColor = '#1E1919';
+			} else {
+				root.classList.remove('dark');
+				root.classList.add('light');
+				root.setAttribute('data-theme', 'light');
+				root.style.colorScheme = 'light';
+				root.style.backgroundColor = '#F9F7F2';
+			}
+			var meta = document.querySelector('meta[name="theme-color"]');
+			if (meta) meta.setAttribute('content', isDark ? '#1E1919' : '#8C4A4A');
+			if (document.readyState !== 'loading') {
+				updateUI(isDark ? 'dark' : 'light');
+				syncChildIframes(isDark ? 'dark' : 'light');
+			}
+		}
+		function setTheme(mode) {
+			var norm = mode === 'dark' ? 'dark' : 'light';
+			try { localStorage.setItem(STORAGE_KEY, norm); } catch (e) {}
+			applyTheme(norm);
+			return norm;
+		}
+		function toggleTheme() {
+			var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+			var next = setTheme(cur === 'dark' ? 'light' : 'dark');
+			try {
+				if (window.VouyNative && typeof window.VouyNative.onThemeChanged === 'function') {
+					window.VouyNative.onThemeChanged(next);
+				}
+			} catch (e) {}
+			try {
+				if (window.parent && window.parent !== window) {
+					window.parent.postMessage({ type: 'VOUY_THEME_FROM_CHILD', theme: next }, '*');
+				}
+			} catch (e) {}
+			return next;
+		}
+		applyTheme(getInitial());
+		try {
+			if (window.parent && window.parent !== window) {
+				window.parent.postMessage({ type: 'VOUY_THEME_REQUEST' }, '*');
+			}
+		} catch (e) {}
+		document.addEventListener('DOMContentLoaded', function() {
+			var cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+			updateUI(cur);
+			syncChildIframes(cur);
+		});
+		window.addEventListener('storage', function(e) {
+			if (e.key === STORAGE_KEY && (e.newValue === 'dark' || e.newValue === 'light')) {
+				applyTheme(e.newValue);
+			}
+		});
+		window.addEventListener('message', function(e) {
+			var data = e && e.data;
+			if (data && data.type === 'VOUY_THEME_CHANGE' && (data.theme === 'dark' || data.theme === 'light')) {
+				setTheme(data.theme);
+			}
+		});
+		window.NiemKinhTheme = { set: setTheme, toggle: toggleTheme, apply: applyTheme };
+		window.toggleNiemKinhTheme = toggleTheme;
+	})();
+	</script>
+	<title>Niệm Kinh - Máy Đếm Số Biến | Vô Úy</title>
+    <meta name="description" content="Máy Đếm Số Biến Niệm Kinh Cá Nhân">
+    <link rel="icon" href="logo.png" type="image/png">
+    <link rel="canonical" href="https://niemkinh.vouy.io.vn/" />
+
+    <meta property="og:title" content="Niệm Kinh - Máy Đếm Số Biến | Vô Úy">
+    <meta property="og:description" content="Máy Đếm Số Biến Niệm Kinh Cá Nhân">
+    <meta property="og:image" content="https://niemkinh.vouy.io.vn/logo.png">
+    <meta property="og:url" content="https://niemkinh.vouy.io.vn/">
+
+	<!-- SEO Meta Tags -->
+	<meta name="description" content="Máy Đếm Số Biến Niệm Kinh Cá Nhân.">
+
+	<!-- Open Graph / Facebook / Zalo -->
+	<meta property="og:type" content="website">
+	<meta property="og:url" content="https://niemkinh.vouy.io.vn/">
+	<meta property="og:site_name" content="Vô Úy">
+	<meta property="og:title" content="Niệm Kinh - Máy Đếm Số Biến | Vô Úy">
+	<meta property="og:description" content="Máy Đếm Số Biến Niệm Kinh Cá Nhân.">
+	<meta property="og:image" content="https://niemkinh.vouy.io.vn/banner.jpg">
+	<meta property="og:image:width" content="1200">
+	<meta property="og:image:height" content="630">
+	<meta property="og:image:alt" content="Ảnh bìa Niệm Kinh Vô Úy">
+
+	<!-- Twitter -->
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:url" content="https://niemkinh.vouy.io.vn/">
+	<meta name="twitter:title" content="Niệm Kinh - Máy Đếm Số Biến | Vô Úy">
+	<meta name="twitter:description" content="Máy Đếm Số Biến Niệm Kinh Cá Nhân.">
+	<meta name="twitter:image" content="https://niemkinh.vouy.io.vn/banner.jpg">
+
+	<!-- Favicon -->
+	<link rel="icon" href="logo.png" type="image/png">
+
+	<!-- Fonts & Icons -->
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;900&family=Playfair+Display:wght@600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+	<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+	<!-- Tailwind CSS -->
+	<script src="https://cdn.tailwindcss.com"></script>
+
+	<!-- Google tag (gtag.js) -->
+	<script async src="https://www.googletagmanager.com/gtag/js?id=G-4HR1BWSDEB"></script>
+	<script>
+	  window.dataLayer = window.dataLayer || [];
+	  function gtag(){dataLayer.push(arguments);}
+	  gtag('js', new Date());
+
+	  gtag('config', 'G-4HR1BWSDEB');
+	</script>
+    <style>
+        html, body {
+            height: 100%;
+            overflow: hidden;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            /* Vô hiệu hóa chọn văn bản trên toàn ứng dụng */
+            user-select: none;
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+        }
+        .modal-backdrop {
+            background-color: rgba(20, 14, 14, 0.65);
+        }
+        .control-btn, .modal-btn, .note-btn, #login-btn, #sound-toggle-btn, #theme-toggle-btn {
+            user-select: none;
+            transition: transform 0.1s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+        }
+        .control-btn:active, .modal-btn:active, .note-btn:active, #login-btn:active, #sound-toggle-btn:active, #theme-toggle-btn:active {
+            transform: scale(0.95);
+        }
+        #counter-display {
+            cursor: pointer;
+            transition: transform 0.1s ease, border-color 0.2s ease;
+        }
+        #counter-display:active {
+            transform: scale(0.98);
+        }
+        select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238C4A4A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 1rem center;
+            background-size: 1.2em;
+        }
+        .dark select {
+            background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23D49090' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+        }
+        .dark select option {
+            background-color: #2A2424;
+            color: #E8DCC4;
+        }
+        #notes-list li {
+            border-bottom: 1px solid rgba(140, 74, 74, 0.12);
+        }
+        .dark #notes-list li {
+            border-bottom: 1px solid rgba(232, 220, 196, 0.12);
+        }
+        #toast-notification {
+            transition: opacity 0.25s ease-in-out, transform 0.25s ease-in-out;
+            transform: translate(-50%, 20px);
+        }
+        #toast-notification.opacity-0 {
+            transform: translate(-50%, 100px);
+        }
+        /* Thanh cuộn đồng bộ Vô Úy */
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #8C4A4A; border-radius: 99px; }
+        .dark ::-webkit-scrollbar-thumb { background: #4E3E3E; }
+        .dark ::-webkit-scrollbar-thumb:hover { background: #8C4A4A; }
+
+        /* Lớp CSS chuẩn SEO */
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0; }
+
+        /* THANH MENU HỆ SINH THÁI VÔ ÚY (Chỉ hiện khi truy cập riêng lẻ, tự ẩn trong iframe vouy & App Android) */
+        #vouy-standalone-topbar {
+            display: none !important;
+            width: 100%;
+            height: 48px;
+            flex-shrink: 0;
+            background: #FFFFFF;
+            border-bottom: 1px solid rgba(140, 74, 74, 0.16);
+            padding: 0 10px;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            z-index: 45;
+            user-select: none;
+            box-sizing: border-box;
+            font-family: 'Inter', sans-serif;
+        }
+        html.vouy-standalone #vouy-standalone-topbar {
+            display: flex !important;
+        }
+        #vouy-standalone-topbar .vouy-st-home {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 11px;
+            background: #F9F7F2;
+            border: 1px solid rgba(140, 74, 74, 0.18);
+            color: #5D2E2E;
+            font-size: 12px;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background-color 0.18s ease, color 0.18s ease;
+        }
+        #vouy-standalone-topbar .vouy-st-home:hover {
+            background: #8C4A4A;
+            color: #FFFFFF;
+        }
+        #vouy-standalone-topbar .vouy-st-scroll {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            padding: 0 2px;
+        }
+        #vouy-standalone-topbar .vouy-st-scroll::-webkit-scrollbar { display: none; }
+        @media (min-width: 768px) {
+            #vouy-standalone-topbar { padding: 0 16px; }
+            #vouy-standalone-topbar .vouy-st-scroll { justify-content: center; }
+        }
+        #vouy-standalone-topbar .vouy-st-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 11px;
+            color: rgba(93, 46, 46, 0.8);
+            font-size: 11.5px;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            flex-shrink: 0;
+            transition: background-color 0.18s ease, color 0.18s ease;
+        }
+        #vouy-standalone-topbar .vouy-st-pill:hover:not(.active) {
+            background: #F4EFE6;
+            color: #8C4A4A;
+        }
+        #vouy-standalone-topbar .vouy-st-pill.active {
+            background: #8C4A4A;
+            color: #FFFFFF;
+            box-shadow: 0 2px 8px rgba(140, 74, 74, 0.28);
+        }
+        html.dark #vouy-standalone-topbar,
+        html[data-theme="dark"] #vouy-standalone-topbar {
+            background: #241E1E;
+            border-bottom-color: rgba(232, 220, 196, 0.12);
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-home,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-home {
+            background: #2A2424;
+            border-color: rgba(232, 220, 196, 0.16);
+            color: #E8DCC4;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-home:hover,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-home:hover {
+            background: #8C4A4A;
+            color: #FFFFFF;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-pill,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-pill {
+            color: #C7B9A4;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-pill:hover:not(.active),
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-pill:hover:not(.active) {
+            background: #352D2D;
+            color: #E8DCC4;
+        }
+        html.dark #vouy-standalone-topbar .vouy-st-pill.active,
+        html[data-theme="dark"] #vouy-standalone-topbar .vouy-st-pill.active {
+            background: #8C4A4A;
+            color: #FFFFFF;
+        }
+    </style>
+	<!-- Cấu hình Bảng màu & Dark Mode đồng bộ Vô Úy / Radio -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        paper: '#F9F7F2',
+                        paperDark: '#1E1919',
+                        cardDark: '#2A2424',
+                        surfaceDark: '#241E1E',
+                        textDark: '#E8DCC4',
+                        mutedDark: '#B8A995',
+                        ink: '#5D2E2E',
+                        clay: '#8C4A4A',
+                        clayHover: '#7A3E3E',
+                        clayLight: '#D49090',
+                        sand: '#E5E0D8',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Playfair Display', 'serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    boxShadow: {
+                        'paper': '0 4px 20px -2px rgba(93, 46, 46, 0.1)',
+                        'float': '0 10px 30px -5px rgba(140, 74, 74, 0.18)',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+
+<body class="bg-paper dark:bg-paperDark text-ink dark:text-textDark flex flex-col antialiased selection:bg-clay selection:text-white">
+    
+    <div class="sr-only">
+        <h1>Niệm Kinh - Máy Đếm Số Biến | Vô Úy</h1>
+        <p>Máy Đếm Số Biến Niệm Kinh Cá Nhân</p>
+        <h2>Tính năng:</h2>
+        <ul>
+            <li>Máy Đếm Số Biến Niệm Kinh Cá Nhân Tiện Dụng Hàng Ngày</li>
+        </ul>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 bg-paper/95 dark:bg-paperDark/95 z-50 flex items-center justify-center">
+        <i class="fas fa-spinner fa-spin text-clay dark:text-clayLight text-4xl"></i>
+    </div>
+
+    <!-- Main App Container -->
+    <div class="w-full h-full flex flex-col items-center">
+        <!-- Thanh điều hướng Hệ sinh thái Vô Úy (chỉ hiển thị khi truy cập riêng lẻ niemkinh.vouy.io.vn) -->
+        <nav id="vouy-standalone-topbar" aria-label="Điều hướng hệ sinh thái Vô Úy">
+            <a href="https://vouy.io.vn/" class="vouy-st-home" title="Trang Chủ Vô Úy">
+                <i class="fa-solid fa-house text-[11px]"></i>
+                <span class="hidden sm:inline">Trang Chủ</span>
+            </a>
+            <div class="vouy-st-scroll">
+                <a href="https://blog.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-blog text-[11px]"></i><span>Blog</span></a>
+                <a href="https://radio.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-headphones text-[11px]"></i><span>Pháp Thoại</span></a>
+                <a href="https://niemkinh.vouy.io.vn/" class="vouy-st-pill active" aria-current="page"><i class="fa-solid fa-hands-praying text-[11px]"></i><span>Niệm Kinh</span></a>
+                <a href="https://lich.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-calendar-day text-[11px]"></i><span>Lịch Âm</span></a>
+                <a href="https://k.vouy.io.vn/" class="vouy-st-pill"><i class="fa-solid fa-book-open-reader text-[11px]"></i><span>Kinh Văn</span></a>
+            </div>
+        </nav>
+        <script>if(document.documentElement.classList.contains('vouy-standalone')){var a=document.querySelector('#vouy-standalone-topbar .vouy-st-pill.active');if(a&&a.scrollIntoView)a.scrollIntoView({inline:'center',block:'nearest'});}</script>
+
+        <header class="p-4 flex-shrink-0 flex items-center justify-between gap-3 w-full max-w-5xl">
+            <h1 class="flex items-center gap-2.5 min-w-0">
+				<img src="logo.png" alt="Logo Niệm Kinh" class="h-10 md:h-12 w-auto object-contain shrink-0">
+                <span class="hidden sm:inline-block bg-clay/90 text-white px-2.5 py-1 font-serif text-xs font-bold tracking-[0.16em] uppercase rounded-sm shadow-sm truncate">Niệm Kinh</span>
+			</h1>
+            <div class="flex items-center gap-2.5 flex-shrink-0">
+				<!-- Nút Sáng/Tối (Đồng bộ phong cách Vô Úy & Radio) -->
+                <button id="theme-toggle-btn" type="button" onclick="toggleNiemKinhTheme()" class="bg-white dark:bg-cardDark text-clay dark:text-[#F4C46B] border border-clay/20 dark:border-white/15 hover:bg-clay hover:text-white dark:hover:bg-clay dark:hover:text-white text-base w-10 h-10 rounded-full shadow-sm flex items-center justify-center cursor-pointer" title="Chuyển chế độ Sáng/Tối" aria-label="Chuyển chế độ Sáng/Tối">
+                    <i id="theme-icon" class="fas fa-moon"></i>
+                </button>
+                <button id="sound-toggle-btn" type="button" class="bg-white dark:bg-cardDark text-ink/60 dark:text-mutedDark border border-clay/20 dark:border-white/15 hover:text-clay dark:hover:text-clayLight text-base w-10 h-10 rounded-full shadow-sm flex items-center justify-center cursor-pointer" title="Bật/Tắt âm thanh">
+                    <!-- Icon will be set by JS -->
+                </button>
+                <div id="user-info" class="hidden items-center gap-2.5 bg-white dark:bg-cardDark border border-clay/15 dark:border-white/10 pl-3 pr-2 py-1 rounded-full shadow-sm">
+                    <span id="user-name" class="hidden md:inline text-xs font-semibold text-ink dark:text-textDark text-right max-w-[140px] truncate"></span>
+                    <img id="user-avatar" src="" class="w-8 h-8 rounded-full border border-clay/20">
+                    <button id="logout-btn" type="button" class="text-ink/50 dark:text-mutedDark hover:text-red-500 text-base px-1 cursor-pointer" title="Đăng xuất"><i class="fas fa-sign-out-alt"></i></button>
+                </div>
+                <button id="login-btn" type="button" class="bg-white dark:bg-cardDark text-ink dark:text-textDark border border-clay/20 dark:border-white/15 hover:bg-clay hover:text-white dark:hover:bg-clay dark:hover:text-white px-4 py-2 rounded-full shadow-sm flex items-center gap-2 text-xs sm:text-sm font-semibold cursor-pointer">
+                    <i class="fas fa-sign-in-alt"></i>
+                    <span>Đăng nhập</span>
+                </button>
+            </div>
+        </header>
+        <main class="w-full flex flex-col flex-grow items-center justify-center max-w-lg px-4">
+            <div id="offline-status-pill" class="hidden items-center gap-1.5 px-3 py-1 mb-3 rounded-full bg-amber-100/90 dark:bg-amber-900/35 text-amber-900 dark:text-amber-200 border border-amber-300/60 dark:border-amber-500/30 text-[11px] font-semibold shadow-sm">
+                <i class="fas fa-wifi text-[10px] opacity-75"></i>
+                <span id="offline-status-text">Đang ngoại tuyến — Tự đồng bộ khi có mạng</span>
+            </div>
+            <div id="counter-display" class="bg-white dark:bg-cardDark border-2 border-clay/15 dark:border-white/10 hover:border-clay/40 w-full max-w-[290px] sm:max-w-xs aspect-square rounded-full shadow-paper flex flex-col items-center justify-center mb-5 relative">
+                <span id="counter" class="text-8xl sm:text-9xl font-black font-mono text-ink dark:text-textDark select-none leading-none">0</span>
+                <span class="text-[10px] uppercase tracking-[0.2em] text-clay/65 dark:text-clayLight/75 font-semibold mt-3">Chạm để đếm</span>
+            </div>
+        </main>
+
+        <div id="note-controls-container" class="pb-3.5 w-full max-w-lg flex-shrink-0 px-4">
+            <div class="flex items-center justify-center gap-2 md:gap-2.5 flex-wrap">
+                <!-- Nút Kinh Văn (Luôn hiện) -->
+                <button id="show-sach-kinh-btn" type="button" class="note-btn bg-clay hover:bg-clayHover text-white rounded-xl px-4 py-2.5 flex items-center gap-2 text-sm font-semibold shadow-sm cursor-pointer">
+                    <i class="fas fa-book-reader"></i>
+                    <span>Kinh Văn</span>
+                </button>
+                
+                <!-- Nút Lưu (Mặc định ẩn, điều khiển bằng JS) -->
+                <button id="save-note-btn" type="button" class="note-btn bg-[#2E7D5B] hover:bg-[#246649] text-white rounded-xl px-4 py-2.5 hidden items-center gap-2 text-sm font-semibold shadow-sm cursor-pointer">
+                    <i class="fas fa-save"></i>
+                    <span>Lưu</span>
+                </button>
+                
+                <!-- Nút Xem (Mặc định ẩn, điều khiển bằng JS) -->
+                <button id="view-notes-btn" type="button" class="note-btn bg-white dark:bg-cardDark border border-clay/25 dark:border-white/15 text-ink dark:text-textDark hover:bg-clay/10 dark:hover:bg-white/10 rounded-xl px-4 py-2.5 hidden items-center gap-2 text-sm font-semibold shadow-sm cursor-pointer">
+                    <i class="fas fa-eye text-clay dark:text-clayLight"></i>
+                    <span>Xem</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Selection container -->
+		<div id="selection-container" class="pb-2.5 mb-1 w-full max-w-lg flex-shrink-0 hidden px-4">
+			 <div class="flex items-stretch gap-2">
+				<select id="item-select" class="flex-grow w-full p-3 pr-10 bg-white dark:bg-cardDark text-ink dark:text-textDark border border-clay/25 dark:border-white/15 rounded-xl text-center font-semibold text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-clay/30 shadow-sm">
+				</select>
+				<button id="select-category-btn" type="button" class="control-btn bg-clay hover:bg-clayHover text-white rounded-xl h-auto px-4 flex items-center justify-center text-sm sm:text-base font-bold shadow-sm gap-2 cursor-pointer shrink-0">
+					<span id="select-category-btn-icon"><i class="fas fa-book-open text-lg"></i></span>
+					<span>Loại</span>
+				</button>
+			 </div>
+		</div>
+        
+        <footer class="bg-ink dark:bg-surfaceDark border-t border-clay/20 dark:border-white/10 p-4 w-full flex-shrink-0">
+			<div class="grid grid-cols-3 gap-3.5 max-w-md mx-auto">
+				<button id="decrement-btn" type="button" class="control-btn bg-clay hover:bg-clayHover text-white rounded-2xl h-14 sm:h-16 flex items-center justify-center text-3xl sm:text-4xl font-bold shadow-sm cursor-pointer">-</button>
+				<button id="reset-btn" type="button" class="control-btn bg-paper hover:bg-white dark:bg-cardDark dark:hover:bg-[#352D2D] text-ink dark:text-textDark border border-transparent dark:border-white/15 rounded-2xl h-14 sm:h-16 flex items-center justify-center text-base sm:text-lg font-bold shadow-sm cursor-pointer">Đặt Lại</button>
+				<button id="increment-btn" type="button" class="control-btn bg-clay hover:bg-clayHover text-white rounded-2xl h-14 sm:h-16 flex items-center justify-center text-3xl sm:text-4xl font-bold shadow-sm cursor-pointer">+</button>
+			</div>
+			
+			<!-- Dòng miễn trừ trách nhiệm -->
+			<p class="text-[11px] text-center text-white/75 dark:text-mutedDark/80 mt-3.5 max-w-md mx-auto leading-relaxed">
+				Tuyên bố: Phần mềm là phương tiện hỗ trợ cá nhân. <br>
+				Việc tu tập, niệm kinh là tùy duyên tự nguyện.
+			</p>
+		</footer>
+    </div>
+    
+    <!-- Toast Notification -->
+    <div id="toast-notification" class="fixed bottom-5 left-1/2 -translate-x-1/2 px-6 py-3 rounded-xl shadow-lg text-white transition-opacity duration-300 opacity-0 z-50">
+        <!-- Message here -->
+    </div>
+
+    <!-- Modals -->
+    <div id="category-modal" class="fixed inset-0 z-40 flex-col items-center justify-center modal-backdrop hidden">
+        <div class="bg-paper dark:bg-cardDark border border-clay/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 w-11/12 max-w-sm mx-4 space-y-3.5">
+             <h3 class="text-xl font-serif font-bold mb-2 text-center text-ink dark:text-textDark">Chọn Danh Mục</h3>
+            <button data-cat="daily_practice" class="modal-btn w-full text-left bg-white dark:bg-surfaceDark border border-clay/15 dark:border-white/10 hover:border-clay p-4 rounded-2xl shadow-sm flex items-center gap-4 text-ink dark:text-textDark">
+                <i class="fas fa-book-open text-2xl text-clay dark:text-clayLight"></i>
+                <span class="font-semibold">Niệm Kinh bài tập hàng ngày</span>
+            </button>
+            <button data-cat="small_house" class="modal-btn w-full text-left bg-white dark:bg-surfaceDark border border-clay/15 dark:border-white/10 hover:border-clay p-4 rounded-2xl shadow-sm flex items-center gap-4 text-ink dark:text-textDark">
+                <i class="fas fa-home text-2xl text-clay dark:text-clayLight"></i>
+                <span class="font-semibold">Tổ Hợp Kinh Văn</span>
+            </button>
+             <button id="close-modal-btn" class="mt-2 w-full bg-sand/70 hover:bg-sand dark:bg-surfaceDark dark:hover:bg-[#352D2D] text-ink dark:text-textDark border border-clay/10 dark:border-white/10 p-3 rounded-xl font-semibold">Đóng</button>
+        </div>
+    </div>
+
+    <div id="reset-options-modal" class="fixed inset-0 z-40 flex-col items-center justify-center modal-backdrop hidden">
+        <div class="bg-paper dark:bg-cardDark border border-clay/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 w-11/12 max-w-sm mx-4 space-y-3">
+             <h3 class="text-xl font-serif font-bold mb-2 text-center text-ink dark:text-textDark">Tùy chọn Đặt Lại</h3>
+             <button id="reset-current-btn" class="modal-btn w-full text-center bg-white dark:bg-surfaceDark border border-clay/15 dark:border-white/10 hover:border-clay p-4 rounded-2xl shadow-sm font-semibold text-ink dark:text-textDark">Đặt Lại Kinh Này</button>
+             <button id="reset-category-btn" class="modal-btn w-full text-center bg-white dark:bg-surfaceDark border border-clay/15 dark:border-white/10 hover:border-clay p-4 rounded-2xl shadow-sm font-semibold text-ink dark:text-textDark">Đặt Lại Toàn Bộ</button>
+             <button id="cancel-reset-btn" class="mt-2 w-full bg-sand/70 hover:bg-sand dark:bg-surfaceDark dark:hover:bg-[#352D2D] text-ink dark:text-textDark border border-clay/10 dark:border-white/10 p-3 rounded-xl font-semibold">Hủy</button>
+        </div>
+    </div>
+
+    <div id="guest-reset-modal" class="fixed inset-0 z-40 flex-col items-center justify-center modal-backdrop hidden">
+        <div class="bg-paper dark:bg-cardDark border border-clay/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 w-11/12 max-w-sm mx-4 space-y-4">
+             <h3 class="text-xl font-serif font-bold mb-2 text-center text-ink dark:text-textDark">Xác nhận Đặt Lại</h3>
+             <p class="text-center text-sm text-ink/80 dark:text-mutedDark">Bạn có chắc chắn muốn đặt lại bộ đếm về 0 không?</p>
+             <div class="flex gap-3 mt-4">
+                <button id="cancel-guest-reset-btn" class="modal-btn w-full bg-sand/70 hover:bg-sand dark:bg-surfaceDark dark:hover:bg-[#352D2D] text-ink dark:text-textDark border border-clay/10 dark:border-white/10 p-3 rounded-xl font-semibold">Hủy</button>
+                <button id="confirm-guest-reset-btn" class="modal-btn w-full bg-clay hover:bg-clayHover text-white p-3 rounded-xl font-semibold">Đồng Ý</button>
+             </div>
+        </div>
+    </div>
+
+    <div id="notes-modal" class="fixed inset-0 z-40 flex-col items-center justify-center modal-backdrop hidden">
+        <div class="bg-paper dark:bg-cardDark border border-clay/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 w-11/12 max-w-md mx-4 flex flex-col" style="height: 80vh;">
+             <h3 class="text-xl font-serif font-bold mb-4 text-center text-ink dark:text-textDark flex-shrink-0">Ghi Chú Đã Lưu</h3>
+             <div id="notes-list" class="flex-grow overflow-y-auto space-y-3 pr-1">
+                <!-- Notes will be dynamically inserted here -->
+             </div>
+             <button id="close-notes-modal-btn" class="mt-4 w-full bg-sand/70 hover:bg-sand dark:bg-surfaceDark dark:hover:bg-[#352D2D] text-ink dark:text-textDark border border-clay/10 dark:border-white/10 p-3 rounded-xl font-semibold flex-shrink-0">Đóng</button>
+        </div>
+    </div>
+
+    <div id="auth-error-modal" class="fixed inset-0 z-50 flex-col items-center justify-center modal-backdrop hidden">
+        <div class="bg-paper dark:bg-cardDark border border-clay/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 w-11/12 max-w-sm mx-4 text-ink dark:text-textDark">
+             <h3 class="text-xl font-serif font-bold mb-3 text-center text-red-600 dark:text-red-400">Lỗi Đăng Nhập</h3>
+             <p id="auth-error-message" class="text-center text-sm text-ink/80 dark:text-mutedDark mb-5">Không thể đăng nhập. Vui lòng thử lại.</p>
+             <button id="close-auth-error-modal-btn" class="w-full bg-clay hover:bg-clayHover text-white p-3 rounded-xl font-semibold">Đã hiểu</button>
+        </div>
+    </div>
+	
+	<div id="sach-kinh-modal" class="fixed inset-0 z-50 flex flex-col modal-backdrop hidden">
+		<div class="bg-paper dark:bg-paperDark w-full h-full flex flex-col">
+			
+			<div class="flex justify-between items-center py-2.5 px-4 bg-white dark:bg-surfaceDark border-b border-clay/15 dark:border-white/10 flex-shrink-0">
+				<h3 class="text-base font-serif font-bold text-ink dark:text-textDark flex items-center gap-2"><i class="fas fa-book-reader text-clay dark:text-clayLight"></i> Kinh Văn</h3>
+				<button id="close-sach-kinh-modal-btn" class="w-8 h-8 rounded-full bg-paper dark:bg-cardDark text-ink/70 dark:text-textDark hover:bg-clay hover:text-white flex items-center justify-center text-xl font-bold leading-none transition-colors">&times;</button>
+			</div>
+			
+			<div class="flex-grow bg-paper dark:bg-paperDark relative">
+				<iframe src="https://k.vouy.io.vn/" class="w-full h-full border-0"></iframe>
+				
+				<!-- BONG BÓNG NỔI ĐẾM SỐ (Đồng bộ Vô Úy, bỏ blur nặng máy) -->
+				<div class="absolute bottom-6 left-[35%] transform -translate-x-1/2 flex items-center gap-1.5 bg-white dark:bg-cardDark shadow-float border-2 border-clay/30 dark:border-clay/50 px-2.5 py-1.5 rounded-full z-10">
+					<!-- Nút Trừ -->
+					<button id="float-dec-btn" class="w-7 h-7 rounded-full bg-paper dark:bg-surfaceDark text-ink dark:text-textDark border border-clay/20 dark:border-white/15 text-base font-bold flex items-center justify-center active:scale-95 transition-transform pb-0.5">-</button>
+					
+					<!-- Hiển thị số đếm -->
+					<div class="w-9 text-center cursor-pointer active:scale-105 transition-transform" id="float-count-wrapper">
+						<span id="float-count" class="text-lg font-black font-mono text-clay dark:text-clayLight">0</span>
+					</div>
+					
+					<!-- Nút Cộng -->
+					<button id="float-inc-btn" class="w-8 h-8 rounded-full bg-clay hover:bg-clayHover text-white text-xl font-bold flex items-center justify-center active:scale-95 transition-transform pb-0.5 shadow-sm">+</button>
+				</div>
+				
+			</div>
+		</div>
+	</div>
+	
+	<!-- Modal Xác nhận Quyền Riêng Tư trước khi Đăng Nhập -->
+	<div id="login-consent-modal" class="fixed inset-0 z-50 flex-col items-center justify-center modal-backdrop hidden">
+		<div class="bg-paper dark:bg-cardDark border border-clay/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 w-11/12 max-w-sm mx-4 space-y-4">
+			 <h3 class="text-xl font-serif font-bold mb-2 text-center text-ink dark:text-textDark">Quyền Riêng Tư</h3>
+			 <div class="text-sm leading-relaxed space-y-4">
+				<p class="text-justify text-ink/80 dark:text-mutedDark">
+					Ứng dụng này là công cụ cá nhân hỗ trợ đếm số niệm kinh. Để đồng bộ dữ liệu, hệ thống cần lưu trữ <b class="text-ink dark:text-textDark">tên, ảnh đại diện và tiến độ</b> của bạn trên máy chủ bảo mật.
+				</p>
+				
+				<div class="bg-white dark:bg-surfaceDark border border-clay/20 dark:border-white/10 rounded-xl p-3 text-center">
+					<p class="text-clay dark:text-clayLight font-medium text-xs tracking-tight">
+						<i class="fas fa-shield-alt mr-1"></i> Dữ liệu tuyệt đối không chia sẻ cho bên thứ ba.
+					</p>
+				</div>
+				
+				<p class="text-center font-bold text-ink dark:text-textDark pt-1">Bạn có đồng ý không?</p>
+			 </div>
+			 <div class="flex gap-3 mt-4">
+				<button id="cancel-consent-btn" class="modal-btn w-full bg-sand/70 hover:bg-sand dark:bg-surfaceDark dark:hover:bg-[#352D2D] text-ink dark:text-textDark border border-clay/10 dark:border-white/10 p-3 rounded-xl font-semibold">Từ chối</button>
+				<button id="agree-consent-btn" class="modal-btn w-full bg-clay hover:bg-clayHover text-white p-3 rounded-xl font-semibold">Tôi Đồng Ý</button>
+			 </div>
+		</div>
+	</div>
+	
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithCredential, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { initializeFirestore, getFirestore, persistentLocalCache, persistentSingleTabManager, doc, setDoc, updateDoc, increment, onSnapshot, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Vô hiệu hóa menu ngữ cảnh (chuột phải)
+        document.addEventListener('contextmenu', event => event.preventDefault());
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyCFtq3rIW00ILgXDS_5B3a05o4ppBBSMtw",
+            authDomain: "maydem-3b669.firebaseapp.com",
+            projectId: "maydem-3b669",
+            storageBucket: "maydem-3b669.appspot.com",
+            messagingSenderId: "838526793814",
+            appId: "1:838526793814:web:3b2f33a83ee627d08523f7",
+            measurementId: "G-1CDDEMRY9J"
+        };
+
+		// --- GIAO DIỆN SÁNG/TỐI ĐÃ ĐƯỢC KHỞI TẠO SỚM TRONG <head> (window.NiemKinhTheme) ---
+		
+        const categories = {
+            daily_practice: { name: "Niệm Kinh bài tập hàng ngày", icon: "fa-book-open", items: [ { id: 'tinh_khau', name: 'Tịnh Khẩu Nghiệp Chân Ngôn' }, { id: 'dai_bi', name: 'Chú Đại Bi' }, { id: 'tam_kinh', name: 'Tâm Kinh' }, { id: 'sam_hoi', name: 'Lễ Phật Đại Sám Hối Văn' }, { id: 'vang_sanh', name: 'Vãng Sanh Chú' }, { id: 'tieu_tai', name: 'Tiêu Tai Cát Tường Thần Chú' }, { id: 'giai_ket', name: 'Giải Kết Chú' }, { id: 'chuan_de', name: 'Chuẩn Đề Thần Chú' }, { id: 'that_phat', name: 'Thất Phật Diệt Tội Chân Ngôn' }, { id: 'bo_khuyet', name: 'Bổ Khuyết Chơn Ngôn' } ] },
+            small_house: { name: "Tổ Hợp Kinh Văn", icon: "fa-home", items: [ { id: 'dai_bi', name: 'Chú Đại Bi', target: 27 }, { id: 'tam_kinh', name: 'Tâm Kinh', target: 49 }, { id: 'vang_sanh', name: 'Vãng Sanh Chú', target: 84 }, { id: 'that_phat', name: 'Thất Phật Diệt Tội Chân Ngôn', target: 87 } ] }
+        };
+
+        // DOM Elements
+        const loadingOverlay = document.getElementById('loading-overlay'), loginBtn = document.getElementById('login-btn'), logoutBtn = document.getElementById('logout-btn'), userInfo = document.getElementById('user-info'), userAvatar = document.getElementById('user-avatar'), userName = document.getElementById('user-name'), counter = document.getElementById('counter'), incrementBtn = document.getElementById('increment-btn'), decrementBtn = document.getElementById('decrement-btn'), resetBtn = document.getElementById('reset-btn'), categoryModal = document.getElementById('category-modal'), closeModalBtn = document.getElementById('close-modal-btn'), selectionContainer = document.getElementById('selection-container'), itemSelect = document.getElementById('item-select'), selectCategoryBtn = document.getElementById('select-category-btn'), selectCategoryBtnIcon = document.getElementById('select-category-btn-icon'), counterDisplay = document.getElementById('counter-display'), resetOptionsModal = document.getElementById('reset-options-modal'), resetCurrentBtn = document.getElementById('reset-current-btn'), resetCategoryBtn = document.getElementById('reset-category-btn'), cancelResetBtn = document.getElementById('cancel-reset-btn'), authErrorModal = document.getElementById('auth-error-modal'), authErrorMessage = document.getElementById('auth-error-message'), closeAuthErrorModalBtn = document.getElementById('close-auth-error-modal-btn'), guestResetModal = document.getElementById('guest-reset-modal'), confirmGuestResetBtn = document.getElementById('confirm-guest-reset-btn'), cancelGuestResetBtn = document.getElementById('cancel-guest-reset-btn');
+        const noteControlsContainer = document.getElementById('note-controls-container'), saveNoteBtn = document.getElementById('save-note-btn'), viewNotesBtn = document.getElementById('view-notes-btn'), notesModal = document.getElementById('notes-modal'), notesList = document.getElementById('notes-list'), closeNotesModalBtn = document.getElementById('close-notes-modal-btn');
+        const soundToggleBtn = document.getElementById('sound-toggle-btn');
+        const toast = document.getElementById('toast-notification');
+        
+        const showSachKinhBtn = document.getElementById('show-sach-kinh-btn');
+        const sachKinhModal = document.getElementById('sach-kinh-modal');
+        const closeSachKinhModalBtn = document.getElementById('close-sach-kinh-modal-btn');
+		
+		// Thêm vào danh sách DOM Elements
+		const floatDecBtn = document.getElementById('float-dec-btn');
+		const floatIncBtn = document.getElementById('float-inc-btn');
+		const floatCount = document.getElementById('float-count');
+		const floatCountWrapper = document.getElementById('float-count-wrapper'); // Bấm vào số cũng tính là cộng
+
+        // App State
+        const GUEST_COUNT_STORAGE_KEY = 'vouy_niemkinh_guest_count_v1';
+        let db, auth, unsubscribeFromFirestore = null, currentUser = null, currentCategory = null, currentItemId = null, userData = {}, guestCount = 0;
+        let isSoundEnabled = false;
+        let audioCtx;
+        let toastTimeout;
+        const offlineStatusPill = document.getElementById('offline-status-pill');
+
+        function readSavedGuestCount() {
+            try {
+                const raw = parseInt(localStorage.getItem(GUEST_COUNT_STORAGE_KEY) || '0', 10);
+                return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+            } catch (_e) {
+                return 0;
+            }
+        }
+
+        function persistGuestCount(val) {
+            try {
+                localStorage.setItem(GUEST_COUNT_STORAGE_KEY, String(Math.max(0, Number(val) || 0)));
+            } catch (_e) {}
+        }
+
+        function syncOfflineStatusBadge() {
+            if (!offlineStatusPill) return;
+            const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            offlineStatusPill.classList.toggle('hidden', !offline);
+            offlineStatusPill.classList.toggle('flex', offline);
+        }
+
+        async function commitFirestoreWrite(writePromise, onlineMsg, offlineMsg) {
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                writePromise.catch(err => console.warn('Hàng đợi đồng bộ Firestore offline gặp lỗi:', err));
+                showToast(offlineMsg);
+                return true;
+            }
+            const SENTINEL = Symbol('pending');
+            try {
+                const res = await Promise.race([
+                    writePromise,
+                    new Promise(resolve => setTimeout(() => resolve(SENTINEL), 2500))
+                ]);
+                if (res === SENTINEL) {
+                    writePromise.catch(err => console.warn('Lỗi đồng bộ sau timeout:', err));
+                    showToast(offlineMsg);
+                } else {
+                    showToast(onlineMsg);
+                }
+                return true;
+            } catch (error) {
+                console.error('Lỗi ghi dữ liệu Firestore:', error);
+                showToast('Lỗi! Không thể lưu dữ liệu.', true);
+                return false;
+            }
+        }
+
+        // --- INITIALIZATION ---
+        try {
+            const app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            try {
+                db = initializeFirestore(app, {
+                    localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({}) })
+                });
+            } catch (persistErr) {
+                console.warn("Không thể bật bộ nhớ đệm Firestore offline, dùng mặc định:", persistErr);
+                db = getFirestore(app);
+            }
+            initializeSound();
+            syncOfflineStatusBadge();
+            window.addEventListener('online', syncOfflineStatusBadge);
+            window.addEventListener('offline', syncOfflineStatusBadge);
+        } catch (e) { console.error("Firebase initialization failed.", e); loadingOverlay.innerHTML = "Lỗi cấu hình Firebase."; }
+        
+        // --- AUTHENTICATION ---
+        onAuthStateChanged(auth, user => {
+            currentUser = user;
+            if (user) {
+                setupUIForUser(user);
+                listenToUserData(user.uid);
+            } else {
+                if (unsubscribeFromFirestore) unsubscribeFromFirestore();
+                unsubscribeFromFirestore = null;
+                setupUIForGuest();
+            }
+            loadingOverlay.style.display = 'none';
+        });
+
+        // Khai báo biến cho popup
+		const loginConsentModal = document.getElementById('login-consent-modal');
+		const cancelConsentBtn = document.getElementById('cancel-consent-btn');
+		const agreeConsentBtn = document.getElementById('agree-consent-btn');
+
+		// Bấm nút Đăng nhập -> Mở Popup thay vì gọi Google ngay
+		loginBtn.addEventListener('click', () => {
+			if (currentUser) return;
+			if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+				showToast('Cần kết nối mạng cho lần đăng nhập Google đầu tiên. Bạn vẫn có thể đếm ở chế độ Khách.', true);
+				return;
+			}
+			loginConsentModal.classList.replace('hidden', 'flex');
+		});
+
+		// Bấm "Từ chối" -> Đóng Popup
+		cancelConsentBtn.addEventListener('click', () => {
+			loginConsentModal.classList.replace('flex', 'hidden');
+		});
+
+		// Nhận diện đang chạy trong App Android Vô Úy để dùng Google Sign-In Native (không treo trắng popup)
+		const isVouyAndroidApp = /VouyAndroidApp/i.test(navigator.userAgent || '') && window !== window.top;
+		let androidLoginTimeout = null;
+
+		// Bấm "Tôi Đồng Ý" -> Đóng Popup và gọi Google Login
+		agreeConsentBtn.addEventListener('click', () => {
+			loginConsentModal.classList.replace('flex', 'hidden'); // Đóng popup
+
+			if (isVouyAndroidApp) {
+				loadingOverlay.style.display = 'flex';
+				clearTimeout(androidLoginTimeout);
+				androidLoginTimeout = setTimeout(() => {
+					loadingOverlay.style.display = 'none';
+				}, 45000);
+				window.parent.postMessage({ type: 'VOUY_ANDROID_GOOGLE_LOGIN', target: 'niemkinh' }, 'https://vouy.io.vn');
+				return;
+			}
+			
+			// Khởi chạy đăng nhập trên trình duyệt Web / PWA thông thường
+			const provider = new GoogleAuthProvider();
+			signInWithPopup(auth, provider).catch(error => {
+				console.error("Login failed", error);
+				authErrorMessage.textContent = "Đăng nhập thất bại. Trình duyệt của bạn có thể đang chặn cửa sổ bật lên. Vui lòng thử lại.";
+				authErrorModal.classList.replace('hidden', 'flex');
+			});
+		});
+
+        logoutBtn.addEventListener('click', () => {
+            signOut(auth);
+            if (isVouyAndroidApp) {
+                window.parent.postMessage({ type: 'VOUY_ANDROID_GOOGLE_LOGOUT', target: 'niemkinh' }, 'https://vouy.io.vn');
+            }
+        });
+        closeAuthErrorModalBtn.addEventListener('click', () => authErrorModal.classList.replace('flex', 'hidden'));
+
+		// Lắng nghe tín hiệu từ Iframe Kinh Văn & Google Credential từ App Android Vô Úy
+		window.addEventListener('message', async (event) => {
+			if (event.data === 'closeIframe') {
+				const sachKinhModal = document.getElementById('sach-kinh-modal');
+				if (sachKinhModal) {
+					sachKinhModal.classList.replace('flex', 'hidden');
+				}
+				return;
+			}
+			if (
+				event.origin === 'https://vouy.io.vn' &&
+				event.data &&
+				event.data.type === 'VOUY_ANDROID_GOOGLE_CREDENTIAL' &&
+				event.data.target === 'niemkinh'
+			) {
+				clearTimeout(androidLoginTimeout);
+				if (event.data.error) {
+					loadingOverlay.style.display = 'none';
+					if (event.data.error !== 'cancelled') {
+						authErrorMessage.textContent = "Không thể đăng nhập Google: " + event.data.error;
+						authErrorModal.classList.replace('hidden', 'flex');
+					}
+					return;
+				}
+				const idToken = event.data.idToken || null;
+				const accessToken = event.data.accessToken || null;
+				if (!idToken && !accessToken) {
+					loadingOverlay.style.display = 'none';
+					return;
+				}
+				try {
+					const credential = GoogleAuthProvider.credential(idToken, accessToken);
+					await signInWithCredential(auth, credential);
+					loadingOverlay.style.display = 'none';
+				} catch (error) {
+					console.error("Android signInWithCredential failed", error);
+					loadingOverlay.style.display = 'none';
+					const msg = String(error && error.message || '');
+					if (msg.includes('INVALID_IDP_RESPONSE') || msg.includes('audience') || (error && error.code === 'auth/invalid-credential')) {
+						authErrorMessage.textContent = "Cần thêm Web Client ID của dự án Vô Úy vào mục 'Whitelist client IDs from external projects' trong Firebase Authentication (maydem-3b669) để hoàn tất kết nối.";
+					} else {
+						authErrorMessage.textContent = "Đăng nhập thất bại: " + (msg || "Vui lòng thử lại.");
+					}
+					authErrorModal.classList.replace('hidden', 'flex');
+				}
+			}
+		});
+		
+        // --- UI & EVENT LISTENERS ---
+        function setupUIForUser(user) {
+            userAvatar.onerror = () => {
+                if (!userAvatar.dataset.fallbackApplied) {
+                    userAvatar.dataset.fallbackApplied = '1';
+                    userAvatar.src = 'logo.png';
+                }
+            };
+            userAvatar.dataset.fallbackApplied = '';
+            userAvatar.src = user.photoURL || 'logo.png';
+            userName.textContent = user.displayName || user.email || 'Thành viên Vô Úy';
+            userInfo.style.display = 'flex';
+            loginBtn.style.display = 'none';
+        }
+
+        function setupUIForGuest() {
+            guestCount = readSavedGuestCount(); currentItemId = null; currentCategory = null; userData = {};
+            userInfo.style.display = 'none';
+            loginBtn.style.display = 'flex';
+            selectionContainer.classList.add('hidden');
+            saveNoteBtn.classList.replace('flex', 'hidden');
+            viewNotesBtn.classList.replace('flex', 'hidden');
+            updateCounterDisplay();
+        }
+        
+        selectCategoryBtn.addEventListener('click', () => categoryModal.classList.replace('hidden', 'flex'));
+        closeModalBtn.addEventListener('click', () => categoryModal.classList.replace('flex', 'hidden'));
+        categoryModal.addEventListener('click', e => { if (e.target === categoryModal) categoryModal.classList.replace('flex', 'hidden'); });
+
+        document.querySelectorAll('.modal-btn[data-cat]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectCategory(btn.dataset.cat);
+                categoryModal.classList.replace('flex', 'hidden');
+            });
+        });
+        
+        itemSelect.addEventListener('change', e => selectItem(e.target.value));
+        
+        resetBtn.addEventListener('click', () => {
+            if (currentUser && currentCategory) resetOptionsModal.classList.replace('hidden', 'flex');
+            else if (!currentUser) guestResetModal.classList.replace('hidden', 'flex');
+        });
+
+        cancelResetBtn.addEventListener('click', () => resetOptionsModal.classList.replace('flex', 'hidden'));
+        resetCurrentBtn.addEventListener('click', () => {
+            if (currentUser && currentItemId) resetItemCount(currentUser.uid, currentItemId);
+            resetOptionsModal.classList.replace('flex', 'hidden');
+        });
+        resetCategoryBtn.addEventListener('click', () => {
+            if (currentUser && currentCategory) resetCategoryCount(currentUser.uid, currentCategory);
+            resetOptionsModal.classList.replace('flex', 'hidden');
+        });
+
+        confirmGuestResetBtn.addEventListener('click', () => {
+            guestCount = 0;
+            persistGuestCount(guestCount);
+            updateCounterDisplay();
+            guestResetModal.classList.replace('flex', 'hidden');
+            playSoundEffect();
+        });
+        cancelGuestResetBtn.addEventListener('click', () => guestResetModal.classList.replace('flex', 'hidden'));
+        
+        incrementBtn.addEventListener('click', incrementCounter);
+        decrementBtn.addEventListener('click', decrementCounter);
+        counterDisplay.addEventListener('click', incrementCounter);
+
+        floatIncBtn.addEventListener('click', incrementCounter);
+        floatDecBtn.addEventListener('click', decrementCounter);
+        floatCountWrapper.addEventListener('click', incrementCounter);
+		
+        // --- Note Listeners ---
+        saveNoteBtn.addEventListener('click', saveCurrentNote);
+        viewNotesBtn.addEventListener('click', () => {
+            renderNotesList();
+            notesModal.classList.replace('hidden', 'flex');
+        });
+        closeNotesModalBtn.addEventListener('click', () => notesModal.classList.replace('flex', 'hidden'));
+        notesList.addEventListener('click', e => {
+            if (e.target.closest('.delete-note-btn')) {
+                const noteId = e.target.closest('.delete-note-btn').dataset.id;
+                if (noteId) deleteNote(noteId);
+            }
+        });
+
+        showSachKinhBtn.addEventListener('click', () => {
+            sachKinhModal.classList.replace('hidden', 'flex');
+        });
+
+        closeSachKinhModalBtn.addEventListener('click', () => {
+            sachKinhModal.classList.replace('flex', 'hidden');
+        });
+
+        sachKinhModal.addEventListener('click', e => {
+            if (e.target === sachKinhModal) {
+                sachKinhModal.classList.replace('flex', 'hidden');
+            }
+        });
+
+        // --- Toast Notification Logic ---
+        function showToast(message, isError = false) {
+            clearTimeout(toastTimeout);
+            toast.textContent = message;
+            toast.className = 'fixed bottom-5 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-xl shadow-lg text-sm font-semibold transition-opacity duration-300 z-50 border';
+            if (isError) {
+                toast.classList.add('bg-red-600', 'text-white', 'border-red-500');
+            } else {
+                toast.classList.add('bg-ink', 'dark:bg-cardDark', 'text-white', 'dark:text-textDark', 'border-clay/30');
+            }
+            toast.classList.remove('opacity-0');
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 2500);
+        }
+
+        // --- Sound Logic ---
+        function initializeSound() {
+            const savedState = localStorage.getItem('soundEnabled');
+            isSoundEnabled = savedState === 'true';
+            updateSoundButtonUI();
+        }
+
+        function updateSoundButtonUI() {
+            if (isSoundEnabled) {
+                soundToggleBtn.innerHTML = `<i class="fas fa-volume-high"></i>`;
+                soundToggleBtn.classList.add('!bg-clay', '!text-white', '!border-clay');
+            } else {
+                soundToggleBtn.innerHTML = `<i class="fas fa-volume-xmark"></i>`;
+                soundToggleBtn.classList.remove('!bg-clay', '!text-white', '!border-clay');
+            }
+        }
+
+        function playBeep() {
+            if (!audioCtx) {
+                 try {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                 } catch (e) {
+                    console.error("Web Audio API is not supported in this browser");
+                    return;
+                 }
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5 pitch
+            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.1);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function playSoundEffect() {
+            if (isSoundEnabled) {
+                playBeep();
+            }
+        }
+
+        soundToggleBtn.addEventListener('click', () => {
+            isSoundEnabled = !isSoundEnabled;
+            localStorage.setItem('soundEnabled', isSoundEnabled);
+            updateSoundButtonUI();
+            if (isSoundEnabled) {
+                showToast("Âm thanh: Bật");
+                playSoundEffect();
+            } else {
+                showToast("Âm thanh: Tắt");
+            }
+        });
+
+        // --- CORE LOGIC ---
+        function calculateCompletableHouses() {
+            if (currentCategory !== 'small_house') {
+                return 0;
+            }
+
+            const daiBiCount = userData['small_house.dai_bi'] || 0;
+            const tamKinhCount = userData['small_house.tam_kinh'] || 0;
+            const vangSanhCount = userData['small_house.vang_sanh'] || 0;
+            const thatPhatCount = userData['small_house.that_phat'] || 0;
+
+            const daiBiTarget = categories.small_house.items.find(i => i.id === 'dai_bi').target;
+            const tamKinhTarget = categories.small_house.items.find(i => i.id === 'tam_kinh').target;
+            const vangSanhTarget = categories.small_house.items.find(i => i.id === 'vang_sanh').target;
+            const thatPhatTarget = categories.small_house.items.find(i => i.id === 'that_phat').target;
+
+            if (!daiBiTarget || !tamKinhTarget || !vangSanhTarget || !thatPhatTarget) return 0;
+
+            const possibleHousesDaiBi = Math.floor(daiBiCount / daiBiTarget);
+            const possibleHousesTamKinh = Math.floor(tamKinhCount / tamKinhTarget);
+            const possibleHousesVangSanh = Math.floor(vangSanhCount / vangSanhTarget);
+            const possibleHousesThatPhat = Math.floor(thatPhatCount / thatPhatTarget);
+
+            const completableHouses = Math.min(
+                possibleHousesDaiBi,
+                possibleHousesTamKinh,
+                possibleHousesVangSanh,
+                possibleHousesThatPhat
+            );
+
+            return completableHouses;
+        }
+
+        function selectCategory(categoryId) {
+            currentCategory = categoryId;
+            selectionContainer.classList.remove('hidden');
+            noteControlsContainer.classList.remove('hidden');
+            const categoryInfo = categories[categoryId];
+            if (categoryInfo) selectCategoryBtnIcon.innerHTML = `<i class="fas ${categoryInfo.icon} text-2xl"></i>`;
+            
+            const items = categoryInfo.items;
+            itemSelect.innerHTML = '';
+            items.forEach(item => {
+                const fullId = `${currentCategory}.${item.id}`;
+                const count = userData[fullId] || 0;
+                const option = document.createElement('option');
+                option.value = fullId;
+                option.textContent = `${item.name} (${count})`;
+                itemSelect.appendChild(option);
+            });
+
+            if (items.length > 0) selectItem(`${currentCategory}.${items[0].id}`);
+            updateNoteControls();
+        }
+        
+        function selectItem(itemId) {
+            currentItemId = itemId;
+            itemSelect.value = itemId;
+            updateCounterDisplay();
+        }
+
+        function updateCounterDisplay() {
+			let countToDisplay = 0;
+			if (currentUser && currentItemId) countToDisplay = userData[currentItemId] || 0;
+			else if (!currentUser) countToDisplay = guestCount;
+			
+			// Cập nhật số ở màn hình chính
+			if (counter) counter.textContent = countToDisplay;
+			
+			// CẬP NHẬT SỐ Ở BONG BÓNG NỔI
+			if (floatCount) floatCount.textContent = countToDisplay;
+		}
+        
+        function updateDropdownCounts() {
+            if (!currentCategory || !currentUser) return;
+            for (const option of itemSelect.options) {
+                const fullId = option.value;
+                const itemInfo = findItemInfo(fullId);
+                if (itemInfo) {
+                    const count = userData[fullId] || 0;
+                    option.textContent = `${itemInfo.name} (${count})`;
+                }
+            }
+        }
+
+        function updateNoteControls() {
+            // Nếu chưa đăng nhập, ép ẩn 2 nút Lưu/Xem
+            if (!currentUser) {
+                saveNoteBtn.classList.replace('flex', 'hidden');
+                viewNotesBtn.classList.replace('flex', 'hidden');
+                return;
+            }
+            
+            // Đã đăng nhập thì luôn hiện nút Xem
+            viewNotesBtn.classList.replace('hidden', 'flex');
+            
+            // Xử lý nút Lưu theo loại Kinh
+            if (currentCategory === 'daily_practice') {
+                saveNoteBtn.classList.replace('hidden', 'flex');
+            } else if (currentCategory === 'small_house') {
+                if (calculateCompletableHouses() > 0) {
+                    saveNoteBtn.classList.replace('hidden', 'flex');
+                } else {
+                    saveNoteBtn.classList.replace('flex', 'hidden');
+                }
+            } else {
+                saveNoteBtn.classList.replace('flex', 'hidden');
+            }
+        }
+
+        function renderNotesList() {
+            notesList.innerHTML = '<p class="text-center text-ink/50 dark:text-mutedDark py-6 text-sm">Chưa có ghi chú nào.</p>';
+            const userNotes = (userData.notes || []).filter(note => note.category === currentCategory);
+            
+            if (userNotes.length > 0) {
+                notesList.innerHTML = '';
+                userNotes.sort((a, b) => new Date(b.date) - new Date(a.date));
+                userNotes.forEach(note => {
+                    const noteEl = document.createElement('li');
+                    noteEl.className = 'p-3.5 bg-white dark:bg-surfaceDark border border-clay/15 dark:border-white/10 rounded-2xl shadow-sm flex justify-between items-start list-none';
+                    noteEl.innerHTML = `
+                        <div class="flex-grow pr-4">
+                            <p class="whitespace-pre-wrap text-sm text-ink dark:text-textDark">${note.content}</p>
+                            <p class="text-[11px] font-mono text-ink/55 dark:text-mutedDark mt-2">${new Date(note.date).toLocaleString('vi-VN')}</p>
+                        </div>
+                        <button data-id="${note.id}" class="delete-note-btn flex-shrink-0 text-clay/70 hover:text-red-500 dark:text-clayLight dark:hover:text-red-400 text-base p-1"><i class="fas fa-trash-alt"></i></button>
+                    `;
+                    notesList.appendChild(noteEl);
+                });
+            }
+        }
+
+        function findItemInfo(fullId) {
+            if (!fullId) return null;
+            const [catId, itemId] = fullId.split('.');
+            return categories[catId]?.items.find(item => item.id === itemId);
+        }
+
+        function incrementCounter() {
+            playSoundEffect();
+            if (currentUser && currentItemId) updateCount(currentUser.uid, currentItemId, 1);
+            else if (!currentUser) { guestCount++; persistGuestCount(guestCount); updateCounterDisplay(); }
+        }
+        
+        function decrementCounter() {
+            if (currentUser && currentItemId) {
+                if ((userData[currentItemId] || 0) > 0) {
+                    playSoundEffect();
+                    updateCount(currentUser.uid, currentItemId, -1);
+                }
+            } else if (guestCount > 0) {
+                playSoundEffect();
+                guestCount--;
+                persistGuestCount(guestCount);
+                updateCounterDisplay();
+            }
+        }
+
+		// --- FIRESTORE ---
+		function listenToUserData(userId) {
+			// BƯỚC 1: Kiểm tra xem hàm có được gọi với userId hợp lệ không
+			console.log('1. Bắt đầu listenToUserData với userId:', userId);
+
+			if (!userId) {
+				console.error("DỪNG LẠI: userId không hợp lệ.");
+				return;
+			}
+
+			const userDocRef = doc(db, "users", userId);
+
+			if (unsubscribeFromFirestore) unsubscribeFromFirestore();
+
+			unsubscribeFromFirestore = onSnapshot(userDocRef, (docSnap) => {
+				// BƯỚC 3: Kiểm tra xem có nhận được dữ liệu từ Firestore không
+				console.log('3. onSnapshot nhận được dữ liệu:', docSnap);
+				console.log('4. Document tồn tại?', docSnap.exists());
+
+				if (!docSnap.exists()) {
+					// Khi đang ngoại tuyến từ cache trống, tránh ghi đè khởi tạo tài liệu rỗng lên cloud
+					if (docSnap.metadata && docSnap.metadata.fromCache) {
+						if (!currentCategory) {
+							const defaultCategoryId = Object.keys(categories)[0];
+							if (defaultCategoryId) selectCategory(defaultCategoryId);
+						}
+						return;
+					}
+					// Trường hợp user mới, tạo document an toàn với merge
+					setDoc(userDocRef, { createdAt: new Date(), notes: [] }, { merge: true }).catch(e => console.error("Lỗi khi tạo user doc:", e));
+					return;
+				}
+
+				userData = docSnap.data() || {};
+
+				if (!currentCategory) {
+					const defaultCategoryId = Object.keys(categories)[0];
+					if (defaultCategoryId) {
+						// BƯỚC 5: Kiểm tra xem có gọi hàm để hiển thị menu không
+						console.log('5. Chuẩn bị gọi selectCategory để hiện menu');
+						selectCategory(defaultCategoryId);
+					}
+				} else {
+					updateCounterDisplay();
+					updateDropdownCounts();
+					updateNoteControls();
+				}
+			}, (error) => {
+				// BƯỚC 2: Kiểm tra xem onSnapshot có báo lỗi không
+				console.error('2. onSnapshot BỊ LỖI:', error);
+			});
+		}
+
+        async function updateCount(userId, fieldKey, amount) {
+            if (!userId || !fieldKey) return;
+            const userDocRef = doc(db, "users", userId);
+            try { await setDoc(userDocRef, { [fieldKey]: increment(amount) }, { merge: true }); }
+            catch (error) { console.error("Failed to update count:", error); }
+        }
+        
+        async function resetItemCount(userId, fieldKey) {
+            if (!userId || !fieldKey) return;
+            const userDocRef = doc(db, "users", userId);
+            try { await setDoc(userDocRef, { [fieldKey]: 0 }, { merge: true }); }
+            catch (error) { console.error("Failed to reset count:", error); }
+        }
+
+        async function resetCategoryCount(userId, categoryId) {
+            if (!userId || !categoryId || !categories[categoryId]) return;
+            const categoryItems = categories[categoryId].items;
+            const updates = {};
+            categoryItems.forEach(item => { updates[`${categoryId}.${item.id}`] = 0; });
+            if (Object.keys(updates).length > 0) {
+                const userDocRef = doc(db, "users", userId);
+                try { await setDoc(userDocRef, updates, { merge: true }); }
+                catch (error) { console.error("Failed to reset category counts:", error); }
+            }
+        }
+        
+        // =================================================================
+        // LOGIC LƯU GHI CHÚ - ĐÃ SỬA LỖI
+        // =================================================================
+        async function saveCurrentNote() {
+            if (!currentUser || !currentCategory) return;
+
+            if (currentCategory === 'daily_practice') {
+                const content = categories.daily_practice.items.map(item => {
+                    const count = userData[`daily_practice.${item.id}`] || 0;
+                    return `- ${item.name}: ${count}`;
+                }).join('\n');
+
+                if (content) {
+                    const newNote = {
+                        id: crypto.randomUUID(),
+                        content: content,
+                        date: new Date().toISOString(),
+                        category: currentCategory
+                    };
+                    const userDocRef = doc(db, "users", currentUser.uid);
+                    await commitFirestoreWrite(
+                        updateDoc(userDocRef, { notes: arrayUnion(newNote) }),
+                        'Đã lưu ghi chú thành công!',
+                        'Đã lưu tạm trên máy — tự đồng bộ khi có mạng.'
+                    );
+                }
+            } else if (currentCategory === 'small_house') {
+                // 1. Tính toán chính xác số lượng nhà có thể hoàn thành.
+                const completableHouses = calculateCompletableHouses();
+
+                // 2. Nếu có ít nhất 1 nhà hoàn thành, tiến hành lưu và cập nhật.
+                if (completableHouses > 0) {
+                    const content = `Hoàn thành ${completableHouses} Tổ Hợp Kinh Văn`;
+                    const newNote = {
+                        id: crypto.randomUUID(),
+                        content: content,
+                        date: new Date().toISOString(),
+                        category: currentCategory
+                    };
+
+                    // 3. Tính toán số biến cần trừ đi cho mỗi loại kinh.
+                    const updatePayload = {
+                        notes: arrayUnion(newNote)
+                    };
+                    
+                    categories.small_house.items.forEach(item => {
+                        const amountToSubtract = item.target * completableHouses;
+                        const fieldKey = `small_house.${item.id}`;
+                        updatePayload[fieldKey] = increment(-amountToSubtract);
+                    });
+
+                    // 4. Gửi một lần cập nhật duy nhất đến Firestore (hỗ trợ cả khi mất mạng).
+                    const userDocRef = doc(db, "users", currentUser.uid);
+                    await commitFirestoreWrite(
+                        updateDoc(userDocRef, updatePayload),
+                        `Đã lưu: ${content}`,
+                        `Đã lưu tạm (${content}) — tự đồng bộ khi có mạng.`
+                    );
+                } else {
+                    // Thông báo nếu chưa đủ số lượng.
+                    showToast('Chưa đủ số lượng để hoàn thành Tổ Hợp Kinh Văn.', true);
+                }
+            }
+        }
+
+        async function deleteNote(noteId) {
+            if (!currentUser || !noteId) return;
+            const noteToDelete = (userData.notes || []).find(note => note.id === noteId);
+            if (noteToDelete) {
+                const userDocRef = doc(db, "users", currentUser.uid);
+                await commitFirestoreWrite(
+                    updateDoc(userDocRef, { notes: arrayRemove(noteToDelete) }),
+                    'Đã xóa ghi chú.',
+                    'Đã xóa tạm trên máy — tự đồng bộ khi có mạng.'
+                );
+                renderNotesList();
+            }
+        }
+    </script>
+
+    <!-- Cầu nối điều hướng Hệ sinh thái Vô Úy khi chạy trong iframe của vouy.io.vn -->
+    <script>
+    (function initVouyEcosystemLinks() {
+        if (!window.top || window.top === window) return;
+        let hasVouyHost = false;
+
+        function isTrustedHostOrigin(origin) {
+            if (!origin) return false;
+            try {
+                const host = new URL(origin).hostname.toLowerCase();
+                return host === 'vouy.io.vn' || host.endsWith('.vouy.io.vn') || host === 'localhost' || host === '127.0.0.1';
+            } catch (_e) {
+                return false;
+            }
+        }
+
+        window.addEventListener('message', (ev) => {
+            const data = ev && ev.data;
+            if (!data || data.type !== 'VOUY_HOST_PONG') return;
+            if (isTrustedHostOrigin(ev.origin)) {
+                hasVouyHost = true;
+            }
+        });
+
+        try {
+            window.top.postMessage({ type: 'VOUY_HOST_PING' }, '*');
+        } catch (_e) {}
+
+        document.addEventListener('click', (e) => {
+            if (!hasVouyHost) return;
+            if (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1) return;
+            const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            if (!link) return;
+            try {
+                const targetUrl = new URL(link.href, window.location.href);
+                const host = targetUrl.hostname.toLowerCase();
+                if (host === window.location.hostname.toLowerCase()) return;
+                if (host === 'vouy.io.vn' || host.endsWith('.vouy.io.vn')) {
+                    e.preventDefault();
+                    window.top.postMessage({
+                        type: 'VOUY_NAVIGATE_ECOSYSTEM',
+                        url: targetUrl.href,
+                        title: (link.textContent || '').trim()
+                    }, '*');
+                }
+            } catch (_err) {}
+        });
+    })();
+    </script>
+</body>
+</html>

@@ -123,6 +123,19 @@ object VouySecurityPolicy {
         if (fileName.isBlank()) return false
         if (fileName.contains('/') || fileName.contains('\\') || fileName.contains("..")) return false
         if (fileName.startsWith('.')) return false
+        return !fileName.any { it.code < 0x20 || it.code == 0x7F }
+    }
+
+    /**
+     * Kiểm tra đường dẫn tương đối nhiều cấp trong kho snapshot/bundle offline (ví dụ "lich/index.html",
+     * "kinhvan/kv-html/chú đại bi.html"): cấm tuyệt đối '/', '\' đầu/cuối, '..', segment rỗng hoặc ẩn.
+     */
+    fun isSafeSnapshotRelativePath(rawPath: String): Boolean {
+        if (rawPath.isBlank()) return false
+        if (rawPath.startsWith('/') || rawPath.endsWith('/') || rawPath.contains('\\')) return false
+        if (rawPath.any { it.code < 0x20 || it.code == 0x7F }) return false
+        val segments = rawPath.split('/')
+        if (segments.any { it.isBlank() || it == "." || it == ".." || it.startsWith('.') }) return false
         return true
     }
 
@@ -134,6 +147,7 @@ object VouySecurityPolicy {
             lower.endsWith(".html") -> mime == "text/html"
             lower.endsWith(".css") -> mime == "text/css"
             lower.endsWith(".js") -> mime.contains("javascript") || mime.contains("ecmascript")
+            lower.endsWith(".txt") -> mime.startsWith("text/plain") || !mime.startsWith("text/html")
             else -> !mime.startsWith("text/html")
         }
     }

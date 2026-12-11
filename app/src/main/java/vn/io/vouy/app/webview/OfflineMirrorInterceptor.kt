@@ -10,11 +10,14 @@ import vn.io.vouy.app.data.OfflineSnapshotStore
 import vn.io.vouy.app.security.VouySecurityPolicy
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.text.Normalizer
 
 /**
- * Bộ đánh chặn thông minh (v2.0):
- *  - Khi Online: tải live từ vouy.io.vn (kể cả android-bridge.js mới nhất - B12) & tự cập nhật snapshot nền.
- *  - Khi Offline: phục vụ trọn bộ index.html + CSS/JS/Font/Lunar từ Snapshot -> APK Bundle (0ms, 0 vỡ giao diện).
+ * Bộ đánh chặn thông minh (v2.1):
+ *  - Khi Online: tải live từ máy chủ & tự cập nhật snapshot nền cho Trang Chủ + 3 ứng dụng Tu Học
+ *    (Lịch Âm, Niệm Kinh, Kinh Văn + các bài kinh kv-html).
+ *  - Khi Offline: phục vụ trọn bộ Trang Chủ & 3 ứng dụng Tu Học cùng thư viện CDN (Tailwind, FontAwesome,
+ *    Lunar.js, Firebase SDK v11.6.1, dữ liệu lịch LPĐSHV) từ Snapshot -> APK Bundle (0ms).
  */
 class OfflineMirrorInterceptor(
     private val context: Context,
@@ -35,14 +38,16 @@ class OfflineMirrorInterceptor(
         val path = uri.path ?: "/"
         val online = isNetworkAvailable()
 
-        // 1. Thư viện CDN tĩnh (Lunar.js luôn 0ms, FontAwesome & Tailwind offline 0ms)
+        // 1. Thư viện CDN tĩnh (Lunar.js, FontAwesome luôn 0ms; Tailwind, Firebase SDK & Gist phục vụ cục bộ khi offline)
         val cdnResponse = resolveCdnMirror(host, path, online)
         if (cdnResponse != null) return cdnResponse
 
-        // 2. Khi ONLINE -> để WebView tải bản mới nhất từ server vouy.io.vn (kể cả android-bridge.js)
+        // 2. Khi ONLINE -> để WebView tải bản mới nhất từ server & đồng bộ nền cho kho Offline
         if (online) {
             if (host == "vouy.io.vn" && (path == "/" || path == "/index.html")) {
                 snapshotStore.refreshHomeSnapshotsInBackground()
+            } else if (host in PRACTICE_HOSTS && (path == "/" || path == "/index.html")) {
+                snapshotStore.refreshPracticeSubappsInBackground()
             }
             return null
         }
@@ -75,8 +80,17 @@ class OfflineMirrorInterceptor(
             }
         }
 
-        if (host.contains("googletagmanager.com") || host.contains("fonts.googleapis.com") || host.contains("fonts.gstatic.com")) {
-            val mime = if (host.contains("googleapis")) "text/css" else "application/javascript"
+        // 4. Khi OFFLINE -> phục vụ đầy đủ 3 ứng dụng Tu Học (Lịch Âm, Niệm Kinh, Kinh Văn)
+        val practiceResponse = resolveOfflinePracticeSubapp(host, path)
+        if (practiceResponse != null) return practiceResponse
+
+        // 5. Khi OFFLINE -> bỏ qua script thống kê / Google Fonts ngoài để không kẹt tải trang
+        if (host.contains("googletagmanager.com") ||
+            host.contains("cloudflareinsights.com") ||
+            host.contains("fonts.googleapis.com") ||
+            host.contains("fonts.gstatic.com")
+        ) {
+            val mime = if (host.contains("fonts.googleapis")) "text/css" else "application/javascript"
             return buildResponse(mime, ByteArrayInputStream(ByteArray(0)))
         }
 
@@ -85,6 +99,42 @@ class OfflineMirrorInterceptor(
         }
 
         return null
+    }
+
+    private fun resolveOfflinePracticeSubapp(host: String, path: String): WebResourceResponse? {
+        return when (host) {
+            "lich.vouy.io.vn" -> when (path) {
+                "/", "/index.html" -> snapshotStore.openRelativeSnapshotOrAsset("lich/index.html")
+                    ?.let { buildResponse("text/html", it) }
+                "/logo.png" -> (snapshotStore.openRelativeSnapshotOrAsset("lich/logo.png")
+                    ?: snapshotStore.openSnapshotOrAsset("logo.png"))
+                    ?.let { buildResponse("image/png", it) }
+                else -> null
+            }
+            "niemkinh.vouy.io.vn" -> when (path) {
+                "/", "/index.html" -> snapshotStore.openRelativeSnapshotOrAsset("niemkinh/index.html")
+                    ?.let { buildResponse("text/html", it) }
+                "/logo.png" -> snapshotStore.openSnapshotOrAsset("logo.png")
+                    ?.let { buildResponse("image/png", it) }
+                else -> null
+            }
+            "k.vouy.io.vn" -> when {
+                path == "/" || path == "/index.html" -> snapshotStore.openRelativeSnapshotOrAsset("kinhvan/index.html")
+                    ?.let { buildResponse("text/html", it) }
+                path == "/logo.png" -> snapshotStore.openSnapshotOrAsset("logo.png")
+                    ?.let { buildResponse("image/png", it) }
+                path.startsWith("/kv-html/") -> {
+                    val decodedSubPath = Normalizer.normalize(
+                        Uri.decode(path).removePrefix("/"),
+                        Normalizer.Form.NFC
+                    )
+                    snapshotStore.openRelativeSnapshotOrAsset("kinhvan/$decodedSubPath")
+                        ?.let { buildResponse("text/html", it) }
+                }
+                else -> null
+            }
+            else -> null
+        }
     }
 
     private fun resolveCdnMirror(host: String, path: String, online: Boolean): WebResourceResponse? {
@@ -108,6 +158,28 @@ class OfflineMirrorInterceptor(
                 val stream = snapshotStore.openAsset(localRel) ?: return null
                 return buildResponse(guessMime(localRel), stream, cors = true)
             }
+        }
+        if (host == "www.gstatic.com" && !online && path.startsWith("/firebasejs/11.6.1/")) {
+            val localRel = when (path.substringAfterLast('/')) {
+                "firebase-app.js" -> "cdn/firebase/firebase-app.js"
+                "firebase-auth.js" -> "cdn/firebase/firebase-auth.js"
+                "firebase-firestore.js" -> "cdn/firebase/firebase-firestore.js"
+                else -> null
+            }
+            if (localRel != null) {
+                val stream = snapshotStore.openAsset(localRel) ?: return null
+                return buildResponse("application/javascript", stream, cors = true)
+            }
+        }
+        if (host == "gist.githubusercontent.com" && !online && path.endsWith("/2026.txt")) {
+            val raw = snapshotStore.readLunarCalendarRaw()
+            if (raw.length > 30) {
+                return buildResponse("text/plain", ByteArrayInputStream(raw.toByteArray(Charsets.UTF_8)), cors = true)
+            }
+        }
+        if (host == "placehold.co" && !online) {
+            val stream = snapshotStore.openSnapshotOrAsset("logo.png") ?: return null
+            return buildResponse("image/png", stream, cors = true)
         }
         return null
     }
@@ -154,7 +226,7 @@ class OfflineMirrorInterceptor(
         <body>
             <div class="card">
                 <h2>Đang ở chế độ ngoại tuyến</h2>
-                <p>Mục <b>${VouySecurityPolicy.escapeHtml(uri.host ?: "trực tuyến")}</b> cần kết nối Internet. Bạn vẫn có thể xem Trang Chủ, Lịch Âm và nghe kho Pháp Thoại đã tải về.</p>
+                <p>Mục <b>${VouySecurityPolicy.escapeHtml(uri.host ?: "trực tuyến")}</b> cần kết nối Internet. Bạn vẫn có thể sử dụng Trang Chủ, mục Tu Học (Niệm Kinh, Lịch Âm, Kinh Văn) và nghe kho Pháp Thoại đã tải về.</p>
                 <div class="actions">
                     <button class="primary" onclick="window.VouyNative && window.VouyNative.openDownloadsTab()">Mở Pháp Thoại Đã Tải Về</button>
                     <button class="secondary" onclick="location.reload()">Thử tải lại</button>
@@ -163,4 +235,12 @@ class OfflineMirrorInterceptor(
         </body>
         </html>
     """.trimIndent()
+
+    companion object {
+        private val PRACTICE_HOSTS = setOf(
+            "lich.vouy.io.vn",
+            "niemkinh.vouy.io.vn",
+            "k.vouy.io.vn"
+        )
+    }
 }
