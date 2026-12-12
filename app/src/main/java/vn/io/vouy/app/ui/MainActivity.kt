@@ -1237,54 +1237,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     }
                 }
             }
-            .setNeutralButton("Quét tệp đã tải") { dialog, _ ->
-                dialog.dismiss()
-                triggerRestoreLibraryTracks(interactive = true)
-            }
             .setNegativeButton("Đóng", null)
             .show()
-    }
-
-    private fun triggerRestoreLibraryTracks(interactive: Boolean) {
-        if (isFinishing || isDestroyed) return
-        val repo = VouyApplication.instance.downloadRepository
-        val reqPerm = requiredStoragePermission()
-        if (interactive && reqPerm != null && !isStoragePermissionGranted()) {
-            pendingRestoreAfterStoragePerm = true
-            storagePermissionLauncher.launch(reqPerm)
-            return
-        }
-        if (interactive) {
-            Toast.makeText(this, "Đang quét thư mục Pháp Thoại đã tải...", Toast.LENGTH_SHORT).show()
-        }
-        repo.scanAndRestoreDownloadedTracks(force = interactive) { restored ->
-            if (!interactive) return@scanAndRestoreDownloadedTracks
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                when {
-                    restored > 0 -> Toast.makeText(
-                        this,
-                        "Đã khôi phục $restored bài Pháp Thoại vào Thư Viện",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    BuildConfig.IS_PLAY_STORE && repo.getCustomSafTreeUri() == null -> {
-                        MaterialAlertDialogBuilder(themedDialogContext())
-                            .setTitle("Chọn thư mục Pháp Thoại cũ")
-                            .setMessage("Bản Google Play không tự đọc trực tiếp thư mục của lần cài đặt trước. Bạn hãy chọn thư mục Music/VoUy (hoặc thư mục từng lưu) để khôi phục toàn bộ bài đã tải.")
-                            .setPositiveButton("Chọn thư mục") { _, _ ->
-                                runCatching { safFolderPickerLauncher.launch(null) }
-                            }
-                            .setNegativeButton("Để sau", null)
-                            .show()
-                    }
-                    else -> Toast.makeText(
-                        this,
-                        "Không tìm thấy tệp Pháp Thoại mới nào chưa có trong Thư Viện",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
     }
 
     private fun refreshActiveSheets() {
@@ -1908,54 +1862,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             .setNeutralButton("+ Tạo playlist mới") { _, _ ->
                 showCreatePlaylistDialog(preselectTrackId = track.id)
             }
-            .setNeutralButton("Quét tệp đã tải") { dialog, _ ->
-                dialog.dismiss()
-                triggerRestoreLibraryTracks(interactive = true)
-            }
             .setNegativeButton("Đóng", null)
             .show()
-    }
-
-    private fun triggerRestoreLibraryTracks(interactive: Boolean) {
-        if (isFinishing || isDestroyed) return
-        val repo = VouyApplication.instance.downloadRepository
-        val reqPerm = requiredStoragePermission()
-        if (interactive && reqPerm != null && !isStoragePermissionGranted()) {
-            pendingRestoreAfterStoragePerm = true
-            storagePermissionLauncher.launch(reqPerm)
-            return
-        }
-        if (interactive) {
-            Toast.makeText(this, "Đang quét thư mục Pháp Thoại đã tải...", Toast.LENGTH_SHORT).show()
-        }
-        repo.scanAndRestoreDownloadedTracks(force = interactive) { restored ->
-            if (!interactive) return@scanAndRestoreDownloadedTracks
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                when {
-                    restored > 0 -> Toast.makeText(
-                        this,
-                        "Đã khôi phục $restored bài Pháp Thoại vào Thư Viện",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    BuildConfig.IS_PLAY_STORE && repo.getCustomSafTreeUri() == null -> {
-                        MaterialAlertDialogBuilder(themedDialogContext())
-                            .setTitle("Chọn thư mục Pháp Thoại cũ")
-                            .setMessage("Bản Google Play không tự đọc trực tiếp thư mục của lần cài đặt trước. Bạn hãy chọn thư mục Music/VoUy (hoặc thư mục từng lưu) để khôi phục toàn bộ bài đã tải.")
-                            .setPositiveButton("Chọn thư mục") { _, _ ->
-                                runCatching { safFolderPickerLauncher.launch(null) }
-                            }
-                            .setNegativeButton("Để sau", null)
-                            .show()
-                    }
-                    else -> Toast.makeText(
-                        this,
-                        "Không tìm thấy tệp Pháp Thoại mới nào chưa có trong Thư Viện",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
     }
 
     private fun setLibrarySearchVisible(visible: Boolean) {
@@ -3452,54 +3360,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 dialog.dismiss()
                 Toast.makeText(this, "Đã chọn mẫu: ${chosen.numberedLabel()}", Toast.LENGTH_SHORT).show()
             }
-            .setNeutralButton("Quét tệp đã tải") { dialog, _ ->
-                dialog.dismiss()
-                triggerRestoreLibraryTracks(interactive = true)
-            }
             .setNegativeButton("Đóng", null)
             .show()
-    }
-
-    private fun triggerRestoreLibraryTracks(interactive: Boolean) {
-        if (isFinishing || isDestroyed) return
-        val repo = VouyApplication.instance.downloadRepository
-        val reqPerm = requiredStoragePermission()
-        if (interactive && reqPerm != null && !isStoragePermissionGranted()) {
-            pendingRestoreAfterStoragePerm = true
-            storagePermissionLauncher.launch(reqPerm)
-            return
-        }
-        if (interactive) {
-            Toast.makeText(this, "Đang quét thư mục Pháp Thoại đã tải...", Toast.LENGTH_SHORT).show()
-        }
-        repo.scanAndRestoreDownloadedTracks(force = interactive) { restored ->
-            if (!interactive) return@scanAndRestoreDownloadedTracks
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                when {
-                    restored > 0 -> Toast.makeText(
-                        this,
-                        "Đã khôi phục $restored bài Pháp Thoại vào Thư Viện",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    BuildConfig.IS_PLAY_STORE && repo.getCustomSafTreeUri() == null -> {
-                        MaterialAlertDialogBuilder(themedDialogContext())
-                            .setTitle("Chọn thư mục Pháp Thoại cũ")
-                            .setMessage("Bản Google Play không tự đọc trực tiếp thư mục của lần cài đặt trước. Bạn hãy chọn thư mục Music/VoUy (hoặc thư mục từng lưu) để khôi phục toàn bộ bài đã tải.")
-                            .setPositiveButton("Chọn thư mục") { _, _ ->
-                                runCatching { safFolderPickerLauncher.launch(null) }
-                            }
-                            .setNegativeButton("Để sau", null)
-                            .show()
-                    }
-                    else -> Toast.makeText(
-                        this,
-                        "Không tìm thấy tệp Pháp Thoại mới nào chưa có trong Thư Viện",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
     }
 
     private fun syncZenVisualizerState() {
