@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.download.DownloadRepository
 
 class DownloadRestoreHelperTest {
@@ -55,5 +56,46 @@ class DownloadRestoreHelperTest {
         assertTrue(id1.startsWith("local_"))
         assertEquals(id1, id2)
         assertNotEquals(id1, id3)
+    }
+
+    @Test
+    fun inferCategoryFromFolderName_mapsAllBuiltInCategories() {
+        assertEquals(
+            "nhac-phat-giao" to "Nhạc Phật Giáo",
+            DownloadRepository.inferCategoryFromFolderName(
+                DownloadRepository.extractSubFolderAfterVoUy("Music/VoUy/Nhac Phat Giao/")
+            )
+        )
+        assertEquals(
+            "phat-phap-trong-doi-song" to "Phật Pháp trong Đời Sống",
+            DownloadRepository.inferCategoryFromFolderName("Phat Phap Doi Song")
+        )
+        assertEquals(
+            "phap-thoai" to "Trích Đoạn Pháp Thoại",
+            DownloadRepository.inferCategoryFromFolderName("Trich Doan Phap Thoai")
+        )
+    }
+
+    @Test
+    fun matchRestoredTrackToCms_matchesSanitizedTruncatedAndDuplicateSuffixTitles() {
+        val cms = listOf(
+            AudioTrack(
+                id = "rec_nhac_01",
+                title = "Nhạc Thiền: Tĩnh Tâm An Lạc / Buổi Tối",
+                category = "nhac-phat-giao",
+                categoryName = "Nhạc Phật Giáo",
+                remoteUrl = "https://cms.vouy.io.vn/api/files/playlist/rec_nhac_01/nhac_thien.mp3"
+            )
+        )
+        val restored = AudioTrack(
+            id = "local_abc123",
+            title = "Nhạc Thiền_ Tĩnh Tâm An Lạc _ Buổi Tối (1)",
+            category = DownloadRepository.CATEGORY_RESTORED_LOCAL,
+            categoryName = "Pháp Thoại Đã Tải",
+            localPath = "content://media/external/audio/media/99"
+        )
+        val matched = DownloadRepository.matchRestoredTrackToCms(restored, cms)
+        assertEquals("rec_nhac_01", matched?.id)
+        assertEquals("nhac-phat-giao", matched?.category)
     }
 }

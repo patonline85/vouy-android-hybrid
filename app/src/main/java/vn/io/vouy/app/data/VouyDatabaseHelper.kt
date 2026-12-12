@@ -71,23 +71,40 @@ class VouyDatabaseHelper(context: Context) :
 
     @Synchronized
     fun upsertTrack(track: AudioTrack) {
-        val cv = ContentValues().apply {
-            put("id", track.id)
-            put("title", track.title)
-            put("category", track.category)
-            put("category_name", track.categoryName)
-            put("duration_text", track.durationText)
-            put("created_date", track.createdDate)
-            put("remote_url", track.remoteUrl)
-            put("local_path", track.localPath)
-            put("file_size_bytes", track.fileSizeBytes)
-            put("downloaded_at", track.downloadedAt)
-            put("last_position_ms", track.lastPositionMs)
-            put("duration_ms", track.durationMs)
-            put("status", track.status)
-            put("progress", track.progress)
-        }
+        val cv = buildTrackContentValues(track)
         writableDatabase.insertWithOnConflict(TABLE_DOWNLOADS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /**
+     * Nâng cấp bản ghi bài đã khôi phục (ví dụ từ id `local_xxx` sang đúng record ID của CMS)
+     * mà không gây trùng lặp, đồng thời bảo toàn liên kết trong Playlist riêng & vị trí nghe dở.
+     */
+    @Synchronized
+    fun replaceTrackId(oldId: String, updatedTrack: AudioTrack) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            if (oldId.isNotBlank() && oldId != updatedTrack.id) {
+                db.execSQL(
+                    "UPDATE OR IGNORE $TABLE_PLAYLIST_ITEMS SET track_id = ? WHERE track_id = ?",
+                    arrayOf(updatedTrack.id, oldId)
+                )
+                db.delete(TABLE_PLAYLIST_ITEMS, "track_id = ?", arrayOf(oldId))
+
+                db.execSQL(
+                    "UPDATE OR IGNORE $TABLE_POSITIONS SET track_id = ? WHERE track_id = ?",
+                    arrayOf(updatedTrack.id, oldId)
+                )
+                db.delete(TABLE_POSITIONS, "track_id = ?", arrayOf(oldId))
+
+                db.delete(TABLE_DOWNLOADS, "id = ?", arrayOf(oldId))
+            }
+            val cv = buildTrackContentValues(updatedTrack)
+            db.insertWithOnConflict(TABLE_DOWNLOADS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     @Synchronized
@@ -304,6 +321,23 @@ class VouyDatabaseHelper(context: Context) :
 
     @Synchronized
     fun getPlaybackPosition(trackId: String): Long = getPlaybackPositionInfo(trackId).first
+
+    private fun buildTrackContentValues(track: AudioTrack): ContentValues = ContentValues().apply {
+        put("id", track.id)
+        put("title", track.title)
+        put("category", track.category)
+        put("category_name", track.categoryName)
+        put("duration_text", track.durationText)
+        put("created_date", track.createdDate)
+        put("remote_url", track.remoteUrl)
+        put("local_path", track.localPath)
+        put("file_size_bytes", track.fileSizeBytes)
+        put("downloaded_at", track.downloadedAt)
+        put("last_position_ms", track.lastPositionMs)
+        put("duration_ms", track.durationMs)
+        put("status", track.status)
+        put("progress", track.progress)
+    }
 
     private fun readTrack(c: Cursor): AudioTrack = AudioTrack(
         id = c.getString(c.getColumnIndexOrThrow("id")),

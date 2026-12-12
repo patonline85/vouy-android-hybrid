@@ -340,6 +340,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             VouyApplication.instance.snapshotStore.refreshHomeSnapshotsInBackground()
+            VouyApplication.instance.downloadRepository.reconcileRestoredTracksWithCmsAsync(force = true)
             runOnUiThread { updateOfflineBanner(false) }
         }
 
@@ -1156,7 +1157,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 when {
                     restored > 0 -> Toast.makeText(
                         this,
-                        "Đã khôi phục $restored bài Pháp Thoại vào Thư Viện",
+                        "Đã khôi phục và phân loại $restored bài Pháp Thoại vào Thư Viện",
                         Toast.LENGTH_LONG
                     ).show()
                     BuildConfig.IS_PLAY_STORE && repo.getCustomSafTreeUri() == null -> {
@@ -3503,8 +3504,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                     lib.btnGoToRadio.setOnClickListener { showEditPlaylistTracksDialog(activePlaylist) }
                 }
                 currentFilterCategory != FILTER_ALL -> {
+                    val hasUncategorized = currentFilterCategory != FILTER_DOWNLOADING && allTracksCache.any {
+                        it.status == DownloadStatus.COMPLETED &&
+                            (it.category.isBlank() || it.category == DownloadRepository.CATEGORY_RESTORED_LOCAL)
+                    }
                     lib.tvEmptyTitle.text = "Chưa có bài trong danh mục này"
-                    lib.tvEmptySub.text = "Bạn có thể quay về danh sách Tất cả để xem toàn bộ Pháp Thoại đã tải trong máy."
+                    lib.tvEmptySub.text = if (hasUncategorized) {
+                        "Có bài đã tải chưa được phân loại danh mục. Hãy bật mạng và bấm nút bên dưới để tự gom về đúng danh sách."
+                    } else {
+                        "Bạn có thể quay về danh sách Tất cả để xem toàn bộ Pháp Thoại đã tải trong máy."
+                    }
                     lib.btnGoToRadio.text = "Xem tất cả bài đã tải"
                     lib.btnGoToRadio.setOnClickListener {
                         selectedCustomPlaylistId = null
@@ -3512,12 +3521,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         updateLibrarySelectorUi()
                         renderFilteredDownloads()
                     }
+                    if (hasUncategorized) {
+                        lib.btnRestoreDownloads.text = "Đồng bộ & phân loại lại"
+                        lib.btnRestoreDownloads.visibility = View.VISIBLE
+                    }
                 }
                 else -> {
                     lib.tvEmptyTitle.text = "Chưa có Pháp Thoại nào trong máy"
                     lib.tvEmptySub.text = "Chạm biểu tượng Tải xuống bên cạnh mỗi bài Pháp Thoại ở Trang Chủ hoặc Radio, hoặc quét lại thư mục đã tải cũ nếu bạn vừa cài lại ứng dụng."
                     lib.btnGoToRadio.text = "Mở Radio Pháp Thoại"
                     lib.btnGoToRadio.setOnClickListener { binding.bottomNav.selectedItemId = R.id.nav_radio }
+                    lib.btnRestoreDownloads.text = "Quét tệp đã tải trong máy"
                     lib.btnRestoreDownloads.visibility = View.VISIBLE
                 }
             }
@@ -3605,7 +3619,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.mainWebView.visibility = if (visible) View.INVISIBLE else View.VISIBLE
         if (visible) {
             setBottomMenuHidden(hidden = false, showHud = false)
-            VouyApplication.instance.downloadRepository.scanAndRestoreDownloadedTracks()
+            val repo = VouyApplication.instance.downloadRepository
+            repo.scanAndRestoreDownloadedTracks()
+            repo.reconcileRestoredTracksWithCmsAsync(force = false)
             renderFilteredDownloads()
         } else if (binding.libraryPanel.searchBarContainer.visibility == View.VISIBLE) {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager

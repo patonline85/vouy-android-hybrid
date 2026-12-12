@@ -31,6 +31,7 @@ import vn.io.vouy.app.data.AudioTrack
 import vn.io.vouy.app.data.CustomPlaylist
 import vn.io.vouy.app.data.DownloadStatus
 import vn.io.vouy.app.data.VouyDatabaseHelper
+import vn.io.vouy.app.media.PlaylistContinuityHelper
 import vn.io.vouy.app.security.VouySecurityPolicy
 import java.io.File
 import java.net.URLDecoder
@@ -58,9 +59,13 @@ class DownloadRepository(
     val playlists: StateFlow<List<CustomPlaylist>> = _playlists.asStateFlow()
 
     private val isScanningLibrary = AtomicBoolean(false)
+    private val isReconcilingCms = AtomicBoolean(false)
 
     @Volatile
     private var lastAutoScanMs: Long = 0L
+
+    @Volatile
+    private var lastCmsReconcileMs: Long = 0L
 
     val audioStorageDir: File
         get() {
@@ -168,8 +173,9 @@ class DownloadRepository(
     }
 
     /**
-     * Quét lại các thư mục tải về của ứng dụng (Music/VoUy, Download/VoUy, bộ nhớ riêng và thư mục SAF đã chọn)
-     * để khôi phục danh sách bài Pháp Thoại còn trên máy sau khi gỡ/cài lại app hoặc chuyển thư mục.
+     * Quét lại các thư mục tải về của ứng dụng (Music/VoUy + thư mục con danh mục, Download/VoUy,
+     * bộ nhớ riêng và thư mục SAF đã chọn) để khôi phục bài Pháp Thoại còn trên máy sau khi gỡ/cài lại app,
+     * đồng thời đối chiếu với CMS để gom lại đúng danh mục (Nhạc Phật Giáo, Pháp Thoại, Đời Sống).
      */
     fun scanAndRestoreDownloadedTracks(force: Boolean = false, onComplete: ((Int) -> Unit)? = null) {
         val now = System.currentTimeMillis()
@@ -184,7 +190,7 @@ class DownloadRepository(
         lastAutoScanMs = now
 
         scope.launch {
-            var restoredCount = 0
+            val affectedPaths = mutableSetOf<String>()
             try {
                 val allExisting = db.getAllTracks()
                 val existingByPath = allExisting.associateBy { it.localPath.trim() }
@@ -206,7 +212,8 @@ class DownloadRepository(
                     val mediaTitle: String,
                     val durationMs: Long,
                     val sizeBytes: Long,
-                    val modifiedMs: Long
+                    val modifiedMs: Long,
+                    val folderHint: String = ""
                 )
 
                 val candidates = mutableListOf<DiscoveredAudio>()
@@ -221,13 +228,14 @@ class DownloadRepository(
                                 mediaTitle = "",
                                 durationMs = 0L,
                                 sizeBytes = file.length(),
-                                modifiedMs = file.lastModified()
+                                modifiedMs = file.lastModified(),
+                                folderHint = ""
                             )
                         )
                     }
                 }
 
-                // 2. Thư mục công khai Music/VoUy & Download/VoUy qua MediaStore (Android 10+) hoặc File (Android 8-9)
+                // 2. Thư mục công khai Music/VoUy (gồm cả thư mục con danh mục) & Download/VoUy
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     runCatching {
                         val projection = arrayOf(
@@ -259,6 +267,7 @@ class DownloadRepository(
                             val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                             val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                             val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+                            val relPathCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.RELATIVE_PATH)
 
                             while (cursor.moveToNext()) {
                                 val id = cursor.getLong(idCol)
@@ -267,6 +276,7 @@ class DownloadRepository(
                                 val dur = cursor.getLong(durCol).coerceAtLeast(0L)
                                 val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
                                 val dateSec = cursor.getLong(dateCol).coerceAtLeast(0L)
+                                val relPath = cursor.getString(relPathCol).orEmpty()
                                 if (displayName.isBlank() || isSupportedAudioFileName(displayName)) {
                                     val uriStr = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id).toString()
                                     if (isLocalSourceReadable(uriStr)) {
@@ -277,7 +287,8 @@ class DownloadRepository(
                                                 mediaTitle = title,
                                                 durationMs = dur,
                                                 sizeBytes = size,
-                                                modifiedMs = if (dateSec > 0L) dateSec * 1000L else System.currentTimeMillis()
+                                                modifiedMs = if (dateSec > 0L) dateSec * 1000L else System.currentTimeMillis(),
+                                                folderHint = extractSubFolderAfterVoUy(relPath)
                                             )
                                         )
                                     }
@@ -292,45 +303,90 @@ class DownloadRepository(
                     )
                     publicRoots.forEach { dir ->
                         if (dir.isDirectory && dir.canRead()) {
-                            dir.listFiles()?.forEach { file ->
-                                if (file.isFile && file.length() > MIN_VALID_AUDIO_BYTES && isSupportedAudioFileName(file.name)) {
+                            dir.listFiles()?.forEach { entry ->
+                                if (entry.isFile && entry.length() > MIN_VALID_AUDIO_BYTES && isSupportedAudioFileName(entry.name)) {
                                     candidates.add(
                                         DiscoveredAudio(
-                                            localPath = file.absolutePath,
-                                            fileName = file.name,
+                                            localPath = entry.absolutePath,
+                                            fileName = entry.name,
                                             mediaTitle = "",
                                             durationMs = 0L,
-                                            sizeBytes = file.length(),
-                                            modifiedMs = file.lastModified()
+                                            sizeBytes = entry.length(),
+                                            modifiedMs = entry.lastModified(),
+                                            folderHint = ""
                                         )
                                     )
+                                } else if (entry.isDirectory && entry.canRead()) {
+                                    val subFolderName = entry.name
+                                    entry.listFiles()?.forEach { subFile ->
+                                        if (subFile.isFile && subFile.length() > MIN_VALID_AUDIO_BYTES && isSupportedAudioFileName(subFile.name)) {
+                                            candidates.add(
+                                                DiscoveredAudio(
+                                                    localPath = subFile.absolutePath,
+                                                    fileName = subFile.name,
+                                                    mediaTitle = "",
+                                                    durationMs = 0L,
+                                                    sizeBytes = subFile.length(),
+                                                    modifiedMs = subFile.lastModified(),
+                                                    folderHint = subFolderName
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // 3. Thư mục tùy chọn SAF (nếu người dùng từng chọn / mới chọn sau khi cài lại app)
+                // 3. Thư mục tùy chọn SAF (hỗ trợ cả file ở thư mục gốc lẫn 1 cấp thư mục con danh mục)
                 getCustomSafTreeUri()?.let { treeUri ->
                     runCatching {
                         val treeDoc = DocumentFile.fromTreeUri(context, treeUri)
+                        val rootFolderName = treeDoc?.name.orEmpty()
                         treeDoc?.listFiles()?.forEach { doc ->
-                            val name = doc.name.orEmpty()
-                            val mime = doc.type.orEmpty().lowercase(Locale.ROOT)
-                            val isAudio = mime.startsWith("audio/") || isSupportedAudioFileName(name)
-                            if (doc.isFile && isAudio && doc.length() > MIN_VALID_AUDIO_BYTES) {
-                                val uriStr = doc.uri.toString()
-                                if (isLocalSourceReadable(uriStr)) {
-                                    candidates.add(
-                                        DiscoveredAudio(
-                                            localPath = uriStr,
-                                            fileName = name,
-                                            mediaTitle = "",
-                                            durationMs = 0L,
-                                            sizeBytes = doc.length(),
-                                            modifiedMs = doc.lastModified()
+                            if (doc.isFile) {
+                                val name = doc.name.orEmpty()
+                                val mime = doc.type.orEmpty().lowercase(Locale.ROOT)
+                                val isAudio = mime.startsWith("audio/") || isSupportedAudioFileName(name)
+                                if (isAudio && doc.length() > MIN_VALID_AUDIO_BYTES) {
+                                    val uriStr = doc.uri.toString()
+                                    if (isLocalSourceReadable(uriStr)) {
+                                        candidates.add(
+                                            DiscoveredAudio(
+                                                localPath = uriStr,
+                                                fileName = name,
+                                                mediaTitle = "",
+                                                durationMs = 0L,
+                                                sizeBytes = doc.length(),
+                                                modifiedMs = doc.lastModified(),
+                                                folderHint = rootFolderName
+                                            )
                                         )
-                                    )
+                                    }
+                                }
+                            } else if (doc.isDirectory) {
+                                val subFolderName = doc.name.orEmpty()
+                                doc.listFiles().forEach { subDoc ->
+                                    val subName = subDoc.name.orEmpty()
+                                    val subMime = subDoc.type.orEmpty().lowercase(Locale.ROOT)
+                                    val isAudio = subMime.startsWith("audio/") || isSupportedAudioFileName(subName)
+                                    if (subDoc.isFile && isAudio && subDoc.length() > MIN_VALID_AUDIO_BYTES) {
+                                        val uriStr = subDoc.uri.toString()
+                                        if (isLocalSourceReadable(uriStr)) {
+                                            candidates.add(
+                                                DiscoveredAudio(
+                                                    localPath = uriStr,
+                                                    fileName = subName,
+                                                    mediaTitle = "",
+                                                    durationMs = 0L,
+                                                    sizeBytes = subDoc.length(),
+                                                    modifiedMs = subDoc.lastModified(),
+                                                    folderHint = subFolderName
+                                                )
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -344,9 +400,23 @@ class DownloadRepository(
 
                     val existingFailed = existingByPath[path]
                     if (existingFailed != null && existingFailed.status == DownloadStatus.FAILED && isLocalSourceReadable(path)) {
-                        db.upsertTrack(existingFailed.copy(status = DownloadStatus.COMPLETED, progress = 100))
+                        val inferred = inferCategoryFromFolderName(item.folderHint)
+                        val fixedTrack = if (
+                            inferred != null &&
+                            (existingFailed.category.isBlank() || existingFailed.category == CATEGORY_RESTORED_LOCAL)
+                        ) {
+                            existingFailed.copy(
+                                category = inferred.first,
+                                categoryName = inferred.second,
+                                status = DownloadStatus.COMPLETED,
+                                progress = 100
+                            )
+                        } else {
+                            existingFailed.copy(status = DownloadStatus.COMPLETED, progress = 100)
+                        }
+                        db.upsertTrack(fixedTrack)
                         completedPaths.add(path)
-                        restoredCount++
+                        affectedPaths.add(path)
                         continue
                     }
 
@@ -369,11 +439,12 @@ class DownloadRepository(
 
                     val durText = if (resolvedDurMs > 0L) formatDurationMs(resolvedDurMs) else ""
                     val trackId = buildRestoredTrackId(path)
+                    val inferredCat = inferCategoryFromFolderName(item.folderHint)
                     val track = AudioTrack(
                         id = trackId,
                         title = resolvedTitle,
-                        category = CATEGORY_RESTORED_LOCAL,
-                        categoryName = "Pháp Thoại Đã Tải",
+                        category = inferredCat?.first ?: CATEGORY_RESTORED_LOCAL,
+                        categoryName = inferredCat?.second ?: "Pháp Thoại Đã Tải",
                         durationText = durText,
                         createdDate = "",
                         remoteUrl = "",
@@ -389,17 +460,117 @@ class DownloadRepository(
                     completedPaths.add(path)
                     completedKeys.add(titleSig)
                     if (fileKey.isNotBlank()) completedKeys.add(fileKey)
-                    restoredCount++
+                    affectedPaths.add(path)
                 }
 
-                if (restoredCount > 0) {
+                // Đối chiếu các bài khôi phục (kể cả file cũ nằm phẳng trong Music/VoUy/) với CMS để khôi phục đúng danh mục & ID thật
+                val reconciledPaths = reconcileRestoredTracksWithCmsBlocking(force = force)
+                affectedPaths.addAll(reconciledPaths)
+
+                if (affectedPaths.isNotEmpty()) {
                     reloadFromDb()
+                    reloadPlaylistsFromDb()
                 }
             } finally {
                 isScanningLibrary.set(false)
-                onComplete?.invoke(restoredCount)
+                onComplete?.invoke(affectedPaths.size)
             }
         }
+    }
+
+    /**
+     * Gọi chạy nền khi thiết bị có kết nối mạng trở lại để tự động phân loại lại
+     * các bài Pháp Thoại đã khôi phục ngoại tuyến về đúng danh mục CMS.
+     */
+    fun reconcileRestoredTracksWithCmsAsync(force: Boolean = true) {
+        scope.launch {
+            val updated = reconcileRestoredTracksWithCmsBlocking(force = force)
+            if (updated.isNotEmpty()) {
+                reloadFromDb()
+                reloadPlaylistsFromDb()
+            }
+        }
+    }
+
+    private fun reconcileRestoredTracksWithCmsBlocking(force: Boolean): Set<String> {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastCmsReconcileMs) < CMS_RECONCILE_COOLDOWN_MS) {
+            return emptySet()
+        }
+        if (!isReconcilingCms.compareAndSet(false, true)) {
+            return emptySet()
+        }
+
+        val updatedPaths = mutableSetOf<String>()
+        try {
+            val currentAll = db.getAllTracks()
+            val needsReconcile = currentAll.filter { t ->
+                t.status == DownloadStatus.COMPLETED && (
+                    t.category == CATEGORY_RESTORED_LOCAL ||
+                        t.category.isBlank() ||
+                        t.id.startsWith("local_") ||
+                        t.remoteUrl.isBlank()
+                    )
+            }
+            if (needsReconcile.isEmpty()) return emptySet()
+
+            lastCmsReconcileMs = now
+            val cmsCatalog = fetchAllCmsTracksForReconcile()
+            if (cmsCatalog.isEmpty()) return emptySet()
+
+            val occupiedIds = currentAll.map { it.id }.toMutableSet()
+            for (localTrack in needsReconcile) {
+                val matched = matchRestoredTrackToCms(localTrack, cmsCatalog) ?: continue
+
+                // Chỉ chuyển sang CMS record ID thật nếu ID đó chưa bị 1 bản ghi khác chiếm giữ
+                val canAdoptCmsId = matched.id == localTrack.id || matched.id !in occupiedIds
+                val targetId = if (canAdoptCmsId) matched.id else localTrack.id
+
+                val upgraded = localTrack.copy(
+                    id = targetId,
+                    title = matched.title.ifBlank { localTrack.title },
+                    category = matched.category.ifBlank { localTrack.category },
+                    categoryName = matched.categoryName.ifBlank { categoryDisplayName(matched.category) },
+                    durationText = localTrack.durationText.ifBlank { matched.durationText },
+                    createdDate = localTrack.createdDate.ifBlank { matched.createdDate },
+                    remoteUrl = localTrack.remoteUrl.ifBlank { matched.remoteUrl }
+                )
+
+                if (upgraded != localTrack) {
+                    db.replaceTrackId(localTrack.id, upgraded)
+                    occupiedIds.remove(localTrack.id)
+                    occupiedIds.add(targetId)
+                    updatedPaths.add(localTrack.localPath.trim().ifBlank { targetId })
+                }
+            }
+            return updatedPaths
+        } finally {
+            isReconcilingCms.set(false)
+        }
+    }
+
+    private fun fetchAllCmsTracksForReconcile(): List<AudioTrack> {
+        val result = mutableListOf<AudioTrack>()
+        var page = 1
+        var totalPages = 1
+        while (page <= totalPages && page <= 10) {
+            val url = "https://cms.vouy.io.vn/api/collections/playlist/records?perPage=200&page=$page&sort=-created"
+            val pageOk = runCatching {
+                val req = Request.Builder().url(url).build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use false
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.isBlank()) return@use false
+                    val root = JSONObject(raw)
+                    totalPages = root.optInt("totalPages", 1).coerceAtLeast(1)
+                    result.addAll(PlaylistContinuityHelper.parseRecordsJson(raw))
+                    true
+                }
+            }.getOrDefault(false)
+            if (!pageOk) break
+            page++
+        }
+        return result
     }
 
     private fun readAudioMetadataSafe(localPath: String): Pair<Long, String> {
@@ -542,9 +713,10 @@ class DownloadRepository(
     }
 
     /**
-     * Lưu file tạm đã tải xong & xác thực hợp lệ vào đúng vị trí người dùng đã chọn:
-     *  - Music/VoUy (MediaStore / công khai)
-     *  - Thư mục tùy chọn SAF (Bộ nhớ trong / Thẻ nhớ SD)
+     * Lưu file tạm đã tải xong & xác thực hợp lệ vào đúng vị trí người dùng đã chọn,
+     * tự phân loại vào thư mục con theo danh mục để cài lại máy vẫn giữ đúng playlist kể cả khi ngoại tuyến:
+     *  - Music/VoUy/<Danh mục> (MediaStore / công khai)
+     *  - Thư mục tùy chọn SAF/<Danh mục> (Bộ nhớ trong / Thẻ nhớ SD)
      *  - Bộ nhớ riêng ứng dụng (fallback an toàn)
      */
     fun persistCompletedFileToConfiguredStorage(stagedFile: File, trackId: String, title: String, remoteUrl: String): Pair<String, Long> {
@@ -555,14 +727,24 @@ class DownloadRepository(
         val displayName = "$safeTitle.$ext"
         val sizeBytes = stagedFile.length()
 
+        val trackCategory = db.getTrack(trackId)?.category.orEmpty()
+        val subFolder = categorySubFolderName(trackCategory)
+
         when (getStorageMode()) {
             STORAGE_CUSTOM_SAF -> {
                 val treeUri = getCustomSafTreeUri()
                 if (treeUri != null) {
                     val savedUri = runCatching {
                         val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return@runCatching null
-                        treeDoc.findFile(displayName)?.delete()
-                        val newDoc = treeDoc.createFile(mime, safeTitle) ?: return@runCatching null
+                        val targetDir = if (subFolder.isNotBlank()) {
+                            treeDoc.findFile(subFolder)?.takeIf { it.isDirectory }
+                                ?: treeDoc.createDirectory(subFolder)
+                                ?: treeDoc
+                        } else {
+                            treeDoc
+                        }
+                        targetDir.findFile(displayName)?.delete()
+                        val newDoc = targetDir.createFile(mime, safeTitle) ?: return@runCatching null
                         context.contentResolver.openOutputStream(newDoc.uri)?.use { out ->
                             stagedFile.inputStream().use { inp -> inp.copyTo(out) }
                         } ?: return@runCatching null
@@ -576,11 +758,16 @@ class DownloadRepository(
             }
             STORAGE_PUBLIC_MUSIC -> {
                 val savedPathOrUri = runCatching {
+                    val relFolder = if (subFolder.isNotBlank()) {
+                        "${Environment.DIRECTORY_MUSIC}/VoUy/$subFolder"
+                    } else {
+                        "${Environment.DIRECTORY_MUSIC}/VoUy"
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val cv = ContentValues().apply {
                             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
                             put(MediaStore.Audio.Media.MIME_TYPE, mime)
-                            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VoUy")
+                            put(MediaStore.Audio.Media.RELATIVE_PATH, relFolder)
                             put(MediaStore.Audio.Media.IS_PENDING, 1)
                         }
                         val resolver = context.contentResolver
@@ -596,10 +783,12 @@ class DownloadRepository(
                         resolver.update(uri, cv, null, null)
                         uri.toString()
                     } else {
-                        val outDir = File(
+                        val rootOutDir = File(
                             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
                             "VoUy"
-                        ).apply { mkdirs() }
+                        )
+                        val outDir = if (subFolder.isNotBlank()) File(rootOutDir, subFolder) else rootOutDir
+                        outDir.mkdirs()
                         val dest = File(outDir, displayName)
                         if (!VouySecurityPolicy.isChildInsideDirectory(outDir, dest)) return@runCatching null
                         stagedFile.copyTo(dest, overwrite = true)
@@ -670,6 +859,12 @@ class DownloadRepository(
         val ext = resolveExtension(track.remoteUrl.ifBlank { track.localPath })
         val displayName = "$safeName.$ext"
         val mime = guessAudioMime(ext)
+        val subFolder = categorySubFolderName(track.category)
+        val relFolder = if (subFolder.isNotBlank()) {
+            "${Environment.DIRECTORY_MUSIC}/VoUy/$subFolder"
+        } else {
+            "${Environment.DIRECTORY_MUSIC}/VoUy"
+        }
 
         return runCatching {
             val inputStream = if (track.localPath.startsWith("content://")) {
@@ -684,7 +879,7 @@ class DownloadRepository(
                     val cv = ContentValues().apply {
                         put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
                         put(MediaStore.Audio.Media.MIME_TYPE, mime)
-                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VoUy")
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, relFolder)
                         put(MediaStore.Audio.Media.IS_PENDING, 1)
                     }
                     val resolver = context.contentResolver
@@ -695,10 +890,12 @@ class DownloadRepository(
                     resolver.update(uri, cv, null, null)
                     uri
                 } else {
-                    val outDir = File(
+                    val rootOutDir = File(
                         Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
                         "VoUy"
-                    ).apply { mkdirs() }
+                    )
+                    val outDir = if (subFolder.isNotBlank()) File(rootOutDir, subFolder) else rootOutDir
+                    outDir.mkdirs()
                     val dest = File(outDir, displayName)
                     if (!VouySecurityPolicy.isChildInsideDirectory(outDir, dest)) return null
                     dest.outputStream().use { out -> input.copyTo(out) }
@@ -742,6 +939,7 @@ class DownloadRepository(
 
         private const val MIN_VALID_AUDIO_BYTES = 4096L
         private const val AUTO_SCAN_COOLDOWN_MS = 45_000L
+        private const val CMS_RECONCILE_COOLDOWN_MS = 60_000L
         private val SUPPORTED_AUDIO_EXTS = setOf("mp3", "m4a", "aac", "ogg", "wav", "flac")
 
         fun isSupportedAudioFileName(fileName: String): Boolean {
@@ -790,6 +988,97 @@ class DownloadRepository(
                 .digest(localPath.trim().toByteArray(Charsets.UTF_8))
             val hex = digest.take(8).joinToString("") { "%02x".format(it) }
             return "local_$hex"
+        }
+
+        fun categorySubFolderName(category: String): String = when (category.trim().lowercase(Locale.ROOT)) {
+            "phat-phap-trong-doi-song" -> "Phat Phap Doi Song"
+            "phap-thoai" -> "Trich Doan Phap Thoai"
+            "nhac-phat-giao" -> "Nhac Phat Giao"
+            else -> ""
+        }
+
+        fun categoryDisplayName(category: String): String = when (category.trim().lowercase(Locale.ROOT)) {
+            "phat-phap-trong-doi-song" -> "Phật Pháp trong Đời Sống"
+            "phap-thoai" -> "Trích Đoạn Pháp Thoại"
+            "nhac-phat-giao" -> "Nhạc Phật Giáo"
+            else -> "Pháp Thoại Đã Tải"
+        }
+
+        fun extractSubFolderAfterVoUy(relativePath: String): String {
+            val clean = relativePath.replace('\\', '/').trim('/')
+            val match = Regex("(?i)(?:^|/)VoUy/([^/]+)").find(clean)
+            return match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        }
+
+        fun inferCategoryFromFolderName(folderName: String): Pair<String, String>? {
+            val key = normalizeNameKey(folderName)
+            if (key.isBlank()) return null
+            return when (key) {
+                "nhac phat giao", "nhạc phật giáo" ->
+                    "nhac-phat-giao" to "Nhạc Phật Giáo"
+                "phat phap doi song", "phat phap trong doi song", "phật pháp đời sống", "phật pháp trong đời sống" ->
+                    "phat-phap-trong-doi-song" to "Phật Pháp trong Đời Sống"
+                "phap thoai", "trich doan phap thoai", "pháp thoại", "trích đoạn pháp thoại" ->
+                    "phap-thoai" to "Trích Đoạn Pháp Thoại"
+                else -> null
+            }
+        }
+
+        private fun normalizeMatchKey(raw: String): String {
+            val withoutCopySuffix = raw.trim().replace(Regex("""[\s_]*\(\d+\)$"""), "")
+            return Normalizer.normalize(withoutCopySuffix, Normalizer.Form.NFC)
+                .trim()
+                .lowercase(Locale.ROOT)
+                .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+                .trim()
+        }
+
+        private fun extractRemoteAudioStem(remoteUrl: String): String {
+            if (remoteUrl.isBlank()) return ""
+            val seg = remoteUrl.substringBefore('?').substringAfterLast('/')
+            val decoded = runCatching { URLDecoder.decode(seg.replace("+", "%2B"), "UTF-8") }.getOrDefault(seg)
+            return decoded.substringBeforeLast('.').trim()
+        }
+
+        fun matchRestoredTrackToCms(localTrack: AudioTrack, cmsCatalog: List<AudioTrack>): AudioTrack? {
+            if (cmsCatalog.isEmpty()) return null
+
+            // 1. Khớp trực tiếp theo ID (trường hợp file lưu theo <recordId>.mp3 trong bộ nhớ riêng)
+            val fileStem = localTrack.localPath
+                .takeIf { it.isNotBlank() && !it.startsWith("content://") }
+                ?.let { File(it).nameWithoutExtension.trim() }
+                .orEmpty()
+            if (fileStem.isNotBlank()) {
+                cmsCatalog.firstOrNull { it.id == fileStem }?.let { return it }
+            }
+            if (!localTrack.id.startsWith("local_") && localTrack.id.isNotBlank()) {
+                cmsCatalog.firstOrNull { it.id == localTrack.id }?.let { return it }
+            }
+
+            // 2. Khớp theo tiêu đề / tên tệp đã chuẩn hóa (kể cả file bị cắt 90 ký tự hoặc có hậu tố "(1)")
+            val localKey = normalizeMatchKey(localTrack.title)
+            if (localKey.isBlank()) return null
+
+            val preferredCat = localTrack.category
+                .takeIf { it.isNotBlank() && it != CATEGORY_RESTORED_LOCAL }
+                .orEmpty()
+
+            val matches = cmsCatalog.filter { cms ->
+                val fullKey = normalizeMatchKey(cms.title)
+                val truncatedFileKey = normalizeMatchKey(
+                    VouySecurityPolicy.sanitizeFileNameSegment(cms.title, fallback = cms.id).take(90)
+                )
+                val remoteStemKey = normalizeMatchKey(extractRemoteAudioStem(cms.remoteUrl))
+                localKey == fullKey ||
+                    localKey == truncatedFileKey ||
+                    (remoteStemKey.isNotBlank() && localKey == remoteStemKey)
+            }
+
+            if (matches.isEmpty()) return null
+            if (preferredCat.isNotBlank()) {
+                matches.firstOrNull { it.category == preferredCat }?.let { return it }
+            }
+            return matches.first()
         }
     }
 }
