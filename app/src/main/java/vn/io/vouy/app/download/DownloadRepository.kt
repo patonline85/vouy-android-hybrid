@@ -1,7 +1,9 @@
 package vn.io.vouy.app.download
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -32,7 +34,11 @@ import vn.io.vouy.app.data.VouyDatabaseHelper
 import vn.io.vouy.app.security.VouySecurityPolicy
 import java.io.File
 import java.net.URLDecoder
+import java.security.MessageDigest
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class DownloadRepository(
     private val context: Context,
@@ -51,6 +57,11 @@ class DownloadRepository(
     private val _playlists = MutableStateFlow<List<CustomPlaylist>>(emptyList())
     val playlists: StateFlow<List<CustomPlaylist>> = _playlists.asStateFlow()
 
+    private val isScanningLibrary = AtomicBoolean(false)
+
+    @Volatile
+    private var lastAutoScanMs: Long = 0L
+
     val audioStorageDir: File
         get() {
             val base = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
@@ -63,6 +74,7 @@ class DownloadRepository(
     init {
         reloadFromDb()
         reloadPlaylistsFromDb()
+        scanAndRestoreDownloadedTracks()
     }
 
     fun reloadPlaylistsFromDb() {
@@ -145,11 +157,280 @@ class DownloadRepository(
             if (t.status == DownloadStatus.COMPLETED && t.localPath.isNotBlank() && !isLocalSourceReadable(t.localPath)) {
                 db.updateProgress(t.id, DownloadStatus.FAILED, 0)
                 t.copy(status = DownloadStatus.FAILED, progress = 0)
+            } else if (t.status == DownloadStatus.FAILED && t.localPath.isNotBlank() && isLocalSourceReadable(t.localPath)) {
+                db.updateProgress(t.id, DownloadStatus.COMPLETED, 100, t.fileSizeBytes, t.localPath)
+                t.copy(status = DownloadStatus.COMPLETED, progress = 100)
             } else {
                 t
             }
         }
         _tracks.value = list
+    }
+
+    /**
+     * Quét lại các thư mục tải về của ứng dụng (Music/VoUy, Download/VoUy, bộ nhớ riêng và thư mục SAF đã chọn)
+     * để khôi phục danh sách bài Pháp Thoại còn trên máy sau khi gỡ/cài lại app hoặc chuyển thư mục.
+     */
+    fun scanAndRestoreDownloadedTracks(force: Boolean = false, onComplete: ((Int) -> Unit)? = null) {
+        val now = System.currentTimeMillis()
+        if (!force && (now - lastAutoScanMs) < AUTO_SCAN_COOLDOWN_MS) {
+            onComplete?.invoke(0)
+            return
+        }
+        if (!isScanningLibrary.compareAndSet(false, true)) {
+            onComplete?.invoke(0)
+            return
+        }
+        lastAutoScanMs = now
+
+        scope.launch {
+            var restoredCount = 0
+            try {
+                val allExisting = db.getAllTracks()
+                val existingByPath = allExisting.associateBy { it.localPath.trim() }
+                val completedPaths = mutableSetOf<String>()
+                val completedKeys = mutableSetOf<String>()
+
+                allExisting.forEach { t ->
+                    val path = t.localPath.trim()
+                    if (path.isNotBlank() && t.status == DownloadStatus.COMPLETED && isLocalSourceReadable(path)) {
+                        completedPaths.add(path)
+                        completedKeys.add(buildDedupSignature(t.title, t.fileSizeBytes))
+                        extractDisplayNameKey(path)?.let { completedKeys.add(it) }
+                    }
+                }
+
+                data class DiscoveredAudio(
+                    val localPath: String,
+                    val fileName: String,
+                    val mediaTitle: String,
+                    val durationMs: Long,
+                    val sizeBytes: Long,
+                    val modifiedMs: Long
+                )
+
+                val candidates = mutableListOf<DiscoveredAudio>()
+
+                // 1. Thư mục bộ nhớ riêng của ứng dụng (phapthoai/)
+                audioStorageDir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.length() > MIN_VALID_AUDIO_BYTES && isSupportedAudioFileName(file.name)) {
+                        candidates.add(
+                            DiscoveredAudio(
+                                localPath = file.absolutePath,
+                                fileName = file.name,
+                                mediaTitle = "",
+                                durationMs = 0L,
+                                sizeBytes = file.length(),
+                                modifiedMs = file.lastModified()
+                            )
+                        )
+                    }
+                }
+
+                // 2. Thư mục công khai Music/VoUy & Download/VoUy qua MediaStore (Android 10+) hoặc File (Android 8-9)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    runCatching {
+                        val projection = arrayOf(
+                            MediaStore.Audio.Media._ID,
+                            MediaStore.Audio.Media.DISPLAY_NAME,
+                            MediaStore.Audio.Media.TITLE,
+                            MediaStore.Audio.Media.DURATION,
+                            MediaStore.Audio.Media.SIZE,
+                            MediaStore.Audio.Media.DATE_ADDED,
+                            MediaStore.Audio.Media.RELATIVE_PATH
+                        )
+                        val selection = "(${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?) AND ${MediaStore.Audio.Media.SIZE} > ?"
+                        val selectionArgs = arrayOf(
+                            "%Music/VoUy%",
+                            "%Download/VoUy%",
+                            "%Music/phapthoai%",
+                            MIN_VALID_AUDIO_BYTES.toString()
+                        )
+                        context.contentResolver.query(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            projection,
+                            selection,
+                            selectionArgs,
+                            "${MediaStore.Audio.Media.DATE_ADDED} DESC"
+                        )?.use { cursor ->
+                            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                            val durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+
+                            while (cursor.moveToNext()) {
+                                val id = cursor.getLong(idCol)
+                                val displayName = cursor.getString(nameCol).orEmpty()
+                                val title = cursor.getString(titleCol).orEmpty()
+                                val dur = cursor.getLong(durCol).coerceAtLeast(0L)
+                                val size = cursor.getLong(sizeCol).coerceAtLeast(0L)
+                                val dateSec = cursor.getLong(dateCol).coerceAtLeast(0L)
+                                if (displayName.isBlank() || isSupportedAudioFileName(displayName)) {
+                                    val uriStr = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id).toString()
+                                    if (isLocalSourceReadable(uriStr)) {
+                                        candidates.add(
+                                            DiscoveredAudio(
+                                                localPath = uriStr,
+                                                fileName = displayName,
+                                                mediaTitle = title,
+                                                durationMs = dur,
+                                                sizeBytes = size,
+                                                modifiedMs = if (dateSec > 0L) dateSec * 1000L else System.currentTimeMillis()
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val publicRoots = listOf(
+                        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "VoUy"),
+                        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VoUy")
+                    )
+                    publicRoots.forEach { dir ->
+                        if (dir.isDirectory && dir.canRead()) {
+                            dir.listFiles()?.forEach { file ->
+                                if (file.isFile && file.length() > MIN_VALID_AUDIO_BYTES && isSupportedAudioFileName(file.name)) {
+                                    candidates.add(
+                                        DiscoveredAudio(
+                                            localPath = file.absolutePath,
+                                            fileName = file.name,
+                                            mediaTitle = "",
+                                            durationMs = 0L,
+                                            sizeBytes = file.length(),
+                                            modifiedMs = file.lastModified()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Thư mục tùy chọn SAF (nếu người dùng từng chọn / mới chọn sau khi cài lại app)
+                getCustomSafTreeUri()?.let { treeUri ->
+                    runCatching {
+                        val treeDoc = DocumentFile.fromTreeUri(context, treeUri)
+                        treeDoc?.listFiles()?.forEach { doc ->
+                            val name = doc.name.orEmpty()
+                            val mime = doc.type.orEmpty().lowercase(Locale.ROOT)
+                            val isAudio = mime.startsWith("audio/") || isSupportedAudioFileName(name)
+                            if (doc.isFile && isAudio && doc.length() > MIN_VALID_AUDIO_BYTES) {
+                                val uriStr = doc.uri.toString()
+                                if (isLocalSourceReadable(uriStr)) {
+                                    candidates.add(
+                                        DiscoveredAudio(
+                                            localPath = uriStr,
+                                            fileName = name,
+                                            mediaTitle = "",
+                                            durationMs = 0L,
+                                            sizeBytes = doc.length(),
+                                            modifiedMs = doc.lastModified()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Nạp từng file hợp lệ vào DB (chống trùng lặp tuyệt đối)
+                for (item in candidates) {
+                    val path = item.localPath.trim()
+                    if (path.isBlank() || path in completedPaths) continue
+
+                    val existingFailed = existingByPath[path]
+                    if (existingFailed != null && existingFailed.status == DownloadStatus.FAILED && isLocalSourceReadable(path)) {
+                        db.upsertTrack(existingFailed.copy(status = DownloadStatus.COMPLETED, progress = 100))
+                        completedPaths.add(path)
+                        restoredCount++
+                        continue
+                    }
+
+                    val displayTitle = cleanRestoredTitle(item.fileName, item.mediaTitle)
+                    val titleSig = buildDedupSignature(displayTitle, item.sizeBytes)
+                    val fileKey = normalizeNameKey(item.fileName.substringBeforeLast('.'))
+                    if (titleSig in completedKeys || (fileKey.isNotBlank() && fileKey in completedKeys)) {
+                        continue
+                    }
+
+                    var resolvedDurMs = item.durationMs
+                    var resolvedTitle = displayTitle
+                    if (resolvedDurMs <= 0L) {
+                        val meta = readAudioMetadataSafe(path)
+                        if (meta.first > 0L) resolvedDurMs = meta.first
+                        if (meta.second.isNotBlank() && resolvedTitle == "Pháp Thoại Đã Tải") {
+                            resolvedTitle = cleanRestoredTitle(item.fileName, meta.second)
+                        }
+                    }
+
+                    val durText = if (resolvedDurMs > 0L) formatDurationMs(resolvedDurMs) else ""
+                    val trackId = buildRestoredTrackId(path)
+                    val track = AudioTrack(
+                        id = trackId,
+                        title = resolvedTitle,
+                        category = CATEGORY_RESTORED_LOCAL,
+                        categoryName = "Pháp Thoại Đã Tải",
+                        durationText = durText,
+                        createdDate = "",
+                        remoteUrl = "",
+                        localPath = path,
+                        fileSizeBytes = item.sizeBytes,
+                        downloadedAt = if (item.modifiedMs > 0L) item.modifiedMs else System.currentTimeMillis(),
+                        lastPositionMs = 0L,
+                        durationMs = resolvedDurMs,
+                        status = DownloadStatus.COMPLETED,
+                        progress = 100
+                    )
+                    db.upsertTrack(track)
+                    completedPaths.add(path)
+                    completedKeys.add(titleSig)
+                    if (fileKey.isNotBlank()) completedKeys.add(fileKey)
+                    restoredCount++
+                }
+
+                if (restoredCount > 0) {
+                    reloadFromDb()
+                }
+            } finally {
+                isScanningLibrary.set(false)
+                onComplete?.invoke(restoredCount)
+            }
+        }
+    }
+
+    private fun readAudioMetadataSafe(localPath: String): Pair<Long, String> {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            if (localPath.startsWith("content://")) {
+                mmr.setDataSource(context, Uri.parse(localPath))
+            } else {
+                mmr.setDataSource(localPath)
+            }
+            val durMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val title = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim()
+            Pair(durMs.coerceAtLeast(0L), title)
+        } catch (_e: Throwable) {
+            Pair(0L, "")
+        } finally {
+            runCatching { mmr.release() }
+        }
+    }
+
+    private fun extractDisplayNameKey(localPath: String): String? {
+        if (localPath.isBlank()) return null
+        val leaf = runCatching {
+            if (localPath.startsWith("content://")) {
+                DocumentFile.fromSingleUri(context, Uri.parse(localPath))?.name
+            } else {
+                File(localPath).name
+            }
+        }.getOrNull().orEmpty()
+        val clean = normalizeNameKey(leaf.substringBeforeLast('.'))
+        return clean.ifBlank { null }
     }
 
     fun isWifiOnlyEnabled(): Boolean = prefs.getBoolean("dl_wifi_only", false)
@@ -457,5 +738,58 @@ class DownloadRepository(
         const val STORAGE_PUBLIC_MUSIC = "public_music"
         const val STORAGE_APP_PRIVATE = "app_private"
         const val STORAGE_CUSTOM_SAF = "custom_saf"
+        const val CATEGORY_RESTORED_LOCAL = "downloaded_local"
+
+        private const val MIN_VALID_AUDIO_BYTES = 4096L
+        private const val AUTO_SCAN_COOLDOWN_MS = 45_000L
+        private val SUPPORTED_AUDIO_EXTS = setOf("mp3", "m4a", "aac", "ogg", "wav", "flac")
+
+        fun isSupportedAudioFileName(fileName: String): Boolean {
+            val ext = fileName.substringAfterLast('.', "").trim().lowercase(Locale.ROOT)
+            return ext in SUPPORTED_AUDIO_EXTS
+        }
+
+        fun formatDurationMs(durationMs: Long): String {
+            if (durationMs <= 0L) return ""
+            val totalSec = durationMs / 1000L
+            val h = totalSec / 3600L
+            val m = (totalSec % 3600L) / 60L
+            val s = totalSec % 60L
+            return if (h > 0L) {
+                String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+            } else {
+                String.format(Locale.US, "%02d:%02d", m, s)
+            }
+        }
+
+        fun cleanRestoredTitle(fileName: String, mediaTitle: String = ""): String {
+            val fromFile = fileName.trim().substringBeforeLast('.').trim()
+            val candidate = when {
+                fromFile.isNotBlank() && !fromFile.matches(Regex("^\\d+$")) -> fromFile
+                mediaTitle.isNotBlank() && !mediaTitle.matches(Regex("^\\d+$")) -> mediaTitle.trim()
+                fromFile.isNotBlank() -> fromFile
+                else -> "Pháp Thoại Đã Tải"
+            }
+            return Normalizer.normalize(candidate, Normalizer.Form.NFC)
+        }
+
+        fun normalizeNameKey(raw: String): String {
+            return Normalizer.normalize(raw, Normalizer.Form.NFC)
+                .trim()
+                .lowercase(Locale.ROOT)
+                .replace(Regex("[\\s_-]+"), " ")
+        }
+
+        fun buildDedupSignature(title: String, sizeBytes: Long): String {
+            val approxBucket = if (sizeBytes > 0L) sizeBytes / 4096L else 0L
+            return "${normalizeNameKey(title)}|$approxBucket"
+        }
+
+        fun buildRestoredTrackId(localPath: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(localPath.trim().toByteArray(Charsets.UTF_8))
+            val hex = digest.take(8).joinToString("") { "%02x".format(it) }
+            return "local_$hex"
+        }
     }
 }
