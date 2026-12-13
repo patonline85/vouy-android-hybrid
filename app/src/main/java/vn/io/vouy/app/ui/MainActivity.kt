@@ -52,6 +52,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
@@ -336,6 +337,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         blobExporter.setCustomSafFolder(treeUri, label)
         refreshActiveSheets()
         Toast.makeText(this, "Đã chọn vị trí lưu tệp ứng dụng con: $label", Toast.LENGTH_LONG).show()
+    }
+
+    private val deleteMediaLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            Toast.makeText(this, "Đã xóa tệp âm thanh khỏi bộ nhớ máy", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -1693,7 +1702,14 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                         .setMessage("Xóa \"${track.title}\" khỏi bộ nhớ ngoại tuyến của ứng dụng?")
                         .setPositiveButton("Xóa") { _, _ ->
                             if (audioController.state.value.trackId == track.id) audioController.stopPlayback()
-                            repo.deleteTrack(track.id)
+                            val pendingDeleteSender = repo.deleteTrack(track.id)
+                            if (pendingDeleteSender != null) {
+                                runCatching {
+                                    deleteMediaLauncher.launch(
+                                        IntentSenderRequest.Builder(pendingDeleteSender).build()
+                                    )
+                                }
+                            }
                             Toast.makeText(this, "Đã xóa tệp khỏi máy", Toast.LENGTH_SHORT).show()
                         }
                         .setNegativeButton("Hủy", null)

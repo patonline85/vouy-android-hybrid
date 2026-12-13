@@ -1,12 +1,15 @@
 package vn.io.vouy.app.download
 
+import android.app.RecoverableSecurityException
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.IntentSender
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.Constraints
@@ -192,6 +195,10 @@ class DownloadRepository(
         scope.launch {
             val affectedPaths = mutableSetOf<String>()
             try {
+                if (force) {
+                    clearDeletedPaths()
+                }
+                val deletedPaths = if (force) emptySet() else getDeletedPaths()
                 val allExisting = db.getAllTracks()
                 val existingByPath = allExisting.associateBy { it.localPath.trim() }
                 val completedPaths = mutableSetOf<String>()
@@ -396,7 +403,7 @@ class DownloadRepository(
                 // Nạp từng file hợp lệ vào DB (chống trùng lặp tuyệt đối)
                 for (item in candidates) {
                     val path = item.localPath.trim()
-                    if (path.isBlank() || path in completedPaths) continue
+                    if (path.isBlank() || path in completedPaths || path in deletedPaths) continue
 
                     val existingFailed = existingByPath[path]
                     if (existingFailed != null && existingFailed.status == DownloadStatus.FAILED && isLocalSourceReadable(path)) {
@@ -679,6 +686,9 @@ class DownloadRepository(
             reloadFromDb()
             return
         }
+        if (existing != null && existing.localPath.isNotBlank()) {
+            unmarkPathDeleted(existing.localPath)
+        }
 
         val queued = track.copy(
             status = DownloadStatus.QUEUED,
@@ -818,16 +828,61 @@ class DownloadRepository(
         reloadFromDb()
     }
 
-    fun deleteTrack(trackId: String) {
+    private fun getDeletedPaths(): Set<String> {
+        return prefs.getStringSet(PREF_DELETED_PATHS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    private fun markPathDeleted(path: String) {
+        val clean = path.trim()
+        if (clean.isBlank()) return
+        val updated = getDeletedPaths().toMutableSet().apply { add(clean) }
+        prefs.edit().putStringSet(PREF_DELETED_PATHS, updated).apply()
+    }
+
+    private fun unmarkPathDeleted(path: String) {
+        val clean = path.trim()
+        if (clean.isBlank()) return
+        val current = getDeletedPaths()
+        if (clean !in current) return
+        val updated = current.toMutableSet().apply { remove(clean) }
+        prefs.edit().putStringSet(PREF_DELETED_PATHS, updated).apply()
+    }
+
+    private fun clearDeletedPaths() {
+        prefs.edit().remove(PREF_DELETED_PATHS).apply()
+    }
+
+    fun deleteTrack(trackId: String): IntentSender? {
         WorkManager.getInstance(context).cancelUniqueWork("vouy_dl_$trackId")
         val existing = db.getTrack(trackId)
+        var pendingIntentSender: IntentSender? = null
         if (existing != null && existing.localPath.isNotBlank()) {
+            markPathDeleted(existing.localPath)
             if (existing.localPath.startsWith("content://")) {
                 val uri = Uri.parse(existing.localPath)
-                runCatching {
-                    val doc = DocumentFile.fromSingleUri(context, uri)
-                    if (doc != null && doc.exists()) doc.delete()
-                    else context.contentResolver.delete(uri, null, null)
+                if (DocumentsContract.isDocumentUri(context, uri)) {
+                    runCatching {
+                        val doc = DocumentFile.fromSingleUri(context, uri)
+                        val deleted = doc?.delete() ?: false
+                        if (!deleted) {
+                            context.contentResolver.delete(uri, null, null)
+                        }
+                    }
+                } else {
+                    try {
+                        context.contentResolver.delete(uri, null, null)
+                    } catch (se: SecurityException) {
+                        pendingIntentSender = when {
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> runCatching {
+                                MediaStore.createDeleteRequest(context.contentResolver, listOf(uri)).intentSender
+                            }.getOrNull()
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && se is RecoverableSecurityException -> {
+                                se.userAction.actionIntent.intentSender
+                            }
+                            else -> null
+                        }
+                    } catch (_: Throwable) {
+                    }
                 }
             } else {
                 runCatching { File(existing.localPath).delete() }
@@ -840,6 +895,7 @@ class DownloadRepository(
         db.deleteTrack(trackId)
         reloadFromDb()
         reloadPlaylistsFromDb()
+        return pendingIntentSender
     }
 
     fun getTotalStorageBytes(): Long {
@@ -931,6 +987,7 @@ class DownloadRepository(
         const val PREF_STORAGE_MODE = "dl_storage_mode"
         const val PREF_SAF_URI = "dl_saf_tree_uri"
         const val PREF_SAF_LABEL = "dl_saf_tree_label"
+        private const val PREF_DELETED_PATHS = "dl_deleted_paths"
 
         const val STORAGE_PUBLIC_MUSIC = "public_music"
         const val STORAGE_APP_PRIVATE = "app_private"
