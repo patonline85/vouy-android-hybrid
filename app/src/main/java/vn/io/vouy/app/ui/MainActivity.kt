@@ -146,6 +146,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var selectedCustomPlaylistId: Long? = null
     private var currentFilterCategory: String = FILTER_ALL
     private var currentSearchQuery: String = ""
+    private var currentSortMode: LibrarySortMode = LibrarySortMode.DEFAULT
     private var isLibraryVisible: Boolean = false
     private var isBottomMenuHidden: Boolean = false
     @Volatile
@@ -1528,6 +1529,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun setupLibraryPanel() {
         val lib = binding.libraryPanel
+        currentSortMode = loadSavedLibrarySortMode()
 
         downloadedAdapter = DownloadedTrackAdapter(
             onPlayClick = { track ->
@@ -1582,6 +1584,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.cardSelectPlaylist.setOnClickListener {
             showLibraryPlaylistSelectorSheet()
         }
+
+        lib.cardSortTracks.setOnClickListener {
+            showLibrarySortSheet()
+        }
+        updateSortButtonUi()
 
         lib.btnBackToAllTracks.setOnClickListener {
             selectedCustomPlaylistId = null
@@ -1941,6 +1948,185 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             lib.btnRenamePlaylist.visibility = View.GONE
             lib.btnDeletePlaylist.visibility = View.GONE
         }
+    }
+
+    private fun loadSavedLibrarySortMode(): LibrarySortMode {
+        val raw = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .getString("library_sort_mode", LibrarySortMode.DEFAULT.prefKey)
+        return LibrarySortMode.fromPrefKey(raw)
+    }
+
+    private fun saveLibrarySortMode(mode: LibrarySortMode) {
+        currentSortMode = mode
+        getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putString("library_sort_mode", mode.prefKey)
+            .apply()
+    }
+
+    private fun updateSortButtonUi() {
+        val lib = binding.libraryPanel
+        val isDark = isCurrentThemeDark
+        val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
+        val isCustomSort = currentSortMode != LibrarySortMode.DEFAULT
+
+        if (isCustomSort) {
+            lib.cardSortTracks.setCardBackgroundColor(clayColor)
+            lib.cardSortTracks.strokeColor = clayColor
+            lib.ivSortTracksIcon.imageTintList = ColorStateList.valueOf(onClayColor)
+        } else {
+            lib.cardSortTracks.setCardBackgroundColor(surfaceColor)
+            lib.cardSortTracks.strokeColor = dividerColor
+            lib.ivSortTracksIcon.imageTintList = ColorStateList.valueOf(clayColor)
+        }
+    }
+
+    private fun showLibrarySortSheet() {
+        if (isFinishing || isDestroyed) return
+        val isDark = isCurrentThemeDark
+        val themeRes = if (isDark) R.style.Theme_Vouy_BottomSheet_Dark else R.style.Theme_Vouy_BottomSheet_Light
+        val sheet = BottomSheetDialog(this, themeRes)
+        val ctx = themedDialogContext()
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
+
+        val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
+        val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
+        val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
+        val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
+        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
+        val activeBgColor = Color.parseColor(if (isDark) "#30D49090" else "#1A8C4A4A")
+
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_sheet_top_rounded)
+            backgroundTintList = ColorStateList.valueOf(paperColor)
+            setPadding(dp(16), dp(10), dp(16), dp(20))
+        }
+
+        val handle = View(ctx).apply {
+            setBackgroundResource(R.drawable.bg_pill_soft)
+            backgroundTintList = ColorStateList.valueOf(dividerColor)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(12)
+            }
+        }
+        root.addView(handle)
+
+        val header = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val titleView = TextView(ctx).apply {
+            text = "Sắp Xếp Pháp Thoại Đã Tải"
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(inkColor)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = TextView(ctx).apply {
+            text = "Đóng"
+            textSize = 12.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(clayColor)
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            setOnClickListener { sheet.dismiss() }
+        }
+        header.addView(titleView)
+        header.addView(closeBtn)
+        root.addView(header)
+
+        val scroll = ScrollView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val listWrap = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        LibrarySortMode.entries.forEach { mode ->
+            val isSelected = mode == currentSortMode
+            val card = com.google.android.material.card.MaterialCardView(ctx).apply {
+                radius = dp(14).toFloat()
+                cardElevation = 0f
+                strokeWidth = dp(1)
+                strokeColor = if (isSelected) clayColor else dividerColor
+                setCardBackgroundColor(if (isSelected) activeBgColor else surfaceColor)
+                isClickable = true
+                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(14), dp(11))
+            }
+
+            val textCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val tvTitle = TextView(ctx).apply {
+                text = mode.label
+                textSize = 14f
+                setTypeface(typeface, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(if (isSelected) clayColor else inkColor)
+            }
+            val tvSub = TextView(ctx).apply {
+                text = mode.subtitle
+                textSize = 11.5f
+                setTextColor(mutedColor)
+                setPadding(0, dp(2), 0, 0)
+            }
+            textCol.addView(tvTitle)
+            textCol.addView(tvSub)
+            row.addView(textCol)
+
+            if (isSelected) {
+                val badge = TextView(ctx).apply {
+                    text = "✓ Đang chọn"
+                    textSize = 11.5f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setTextColor(clayColor)
+                    setPadding(dp(8), 0, 0, 0)
+                }
+                row.addView(badge)
+            }
+
+            card.addView(row)
+            card.setOnClickListener {
+                saveLibrarySortMode(mode)
+                updateSortButtonUi()
+                renderFilteredDownloads()
+                binding.libraryPanel.rvDownloadedTracks.scrollToPosition(0)
+                sheet.dismiss()
+                Toast.makeText(this, "Đã sắp xếp: ${mode.label}", Toast.LENGTH_SHORT).show()
+            }
+            listWrap.addView(card)
+        }
+
+        scroll.addView(listWrap)
+        root.addView(scroll)
+        sheet.setContentView(root)
+        sheet.setOnShowListener {
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        runCatching { sheet.show() }
     }
 
     private fun showLibraryPlaylistSelectorSheet() {
@@ -3139,16 +3325,38 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val fb = DialogFullPlayerBinding.inflate(LayoutInflater.from(this))
 
         val isDark = isCurrentThemeDark
-        val paperColor = Color.parseColor(if (isDark) "#1E1919" else "#F9F7F2")
-        val surfaceColor = Color.parseColor(if (isDark) "#2A2424" else "#FFFFFF")
+        val density = resources.displayMetrics.density
+        val paperColor = Color.parseColor(if (isDark) "#D91E1919" else "#E6F9F7F2")
         val inkColor = Color.parseColor(if (isDark) "#E8DCC4" else "#5D2E2E")
         val mutedColor = Color.parseColor(if (isDark) "#B8A995" else "#8A6C64")
         val clayColor = Color.parseColor(if (isDark) "#D49090" else "#8C4A4A")
-        val onClayColor = Color.parseColor(if (isDark) "#1E1919" else "#FFFFFF")
-        val dividerColor = Color.parseColor(if (isDark) "#2EE8DCC4" else "#268C4A4A")
-        val pillBgColor = Color.parseColor(if (isDark) "#29D49090" else "#1A8C4A4A")
+        val dividerColor = Color.parseColor(if (isDark) "#3AE8DCC4" else "#308C4A4A")
+        val pillBgColor = Color.parseColor(if (isDark) "#33D49090" else "#1E8C4A4A")
 
-        fb.fullPlayerRoot.setBackgroundColor(surfaceColor)
+        // Nền trình phát chính dạng kính mờ (frosted translucent) bo tròn đỉnh mềm mại
+        val sheetCorner = 28f * density
+        val sheetBg = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            if (isDark) {
+                intArrayOf(Color.parseColor("#E02A2222"), Color.parseColor("#D41B1616"))
+            } else {
+                intArrayOf(Color.parseColor("#E8FAF7F2"), Color.parseColor("#DCFFFDF9"))
+            }
+        ).apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadii = floatArrayOf(
+                sheetCorner, sheetCorner,
+                sheetCorner, sheetCorner,
+                0f, 0f,
+                0f, 0f
+            )
+            setStroke(
+                (1f * density).toInt().coerceAtLeast(1),
+                Color.parseColor(if (isDark) "#3DE8DCC4" else "#408C4A4A")
+            )
+        }
+        fb.fullPlayerRoot.background = sheetBg
+        fb.fullPlayerRoot.backgroundTintList = null
         fb.fullPlayerHandle.backgroundTintList = ColorStateList.valueOf(dividerColor)
         fb.tvFullBadge.setTextColor(clayColor)
         fb.tvFullBadge.backgroundTintList = ColorStateList.valueOf(pillBgColor)
@@ -3168,8 +3376,37 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         fb.btnFullRew15.backgroundTintList = ColorStateList.valueOf(pillBgColor)
         fb.btnFullFwd15.setTextColor(inkColor)
         fb.btnFullFwd15.backgroundTintList = ColorStateList.valueOf(pillBgColor)
-        fb.btnFullPlayPause.backgroundTintList = ColorStateList.valueOf(clayColor)
-        fb.btnFullPlayPause.imageTintList = ColorStateList.valueOf(onClayColor)
+
+        // Nút Play/Pause nổi bật trung tâm với vòng hào quang nhẹ & nền chuyển sắc đậm rõ nét
+        val playHaloBg = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.parseColor(if (isDark) "#2ED49090" else "#228C4A4A"))
+            setStroke(
+                (1f * density).toInt().coerceAtLeast(1),
+                Color.parseColor(if (isDark) "#4DF4D794" else "#388C4A4A")
+            )
+        }
+        fb.fullPlayPauseHalo.background = playHaloBg
+
+        val playBtnBg = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            if (isDark) {
+                intArrayOf(Color.parseColor("#DC8282"), Color.parseColor("#A54848"))
+            } else {
+                intArrayOf(Color.parseColor("#AC5353"), Color.parseColor("#7A3535"))
+            }
+        ).apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setStroke(
+                (1.5f * density).toInt().coerceAtLeast(1),
+                Color.parseColor(if (isDark) "#73F4D794" else "#66FFF5E6")
+            )
+        }
+        fb.btnFullPlayPause.background = playBtnBg
+        fb.btnFullPlayPause.backgroundTintList = null
+        fb.btnFullPlayPause.imageTintList = ColorStateList.valueOf(Color.parseColor("#FFFDF9"))
+        fb.btnFullPlayPause.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        fb.btnFullPlayPause.elevation = 8f * density
 
         listOf(fb.btnFullSpeed, fb.btnFullTimer, fb.btnFullDownload, fb.btnFullOpenRadio).forEach { pill ->
             pill.setTextColor(clayColor)
@@ -3306,6 +3543,20 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         syncZenVisualizerState()
         updateFullUi(initialState)
         sheet.setContentView(fb.root)
+        sheet.setOnShowListener {
+            sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+            sheet.window?.let { win ->
+                win.setDimAmount(if (isDark) 0.42f else 0.26f)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching {
+                        win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        win.attributes = win.attributes.apply {
+                            blurBehindRadius = 32
+                        }
+                    }
+                }
+            }
+        }
 
         val sheetJob = lifecycleScope.launch {
             launch {
@@ -3452,26 +3703,28 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private fun getFilteredTracks(): List<AudioTrack> {
         val q = currentSearchQuery.lowercase(Locale.ROOT)
         val activePlaylist = selectedCustomPlaylistId?.let { pid -> allPlaylistsCache.find { it.id == pid } }
-        if (activePlaylist != null) {
+        val filtered = if (activePlaylist != null) {
             val byId = allTracksCache.associateBy { it.id }
-            return activePlaylist.trackIds.mapNotNull { byId[it] }.filter { t ->
+            activePlaylist.trackIds.mapNotNull { byId[it] }.filter { t ->
                 val queryOk = q.isEmpty() ||
                     t.title.lowercase(Locale.ROOT).contains(q) ||
                     t.categoryName.lowercase(Locale.ROOT).contains(q)
                 queryOk
             }
-        }
-        return allTracksCache.filter { t ->
-            val catOk = when (currentFilterCategory) {
-                FILTER_ALL -> true
-                FILTER_DOWNLOADING -> t.status == DownloadStatus.DOWNLOADING || t.status == DownloadStatus.QUEUED || t.status == DownloadStatus.FAILED
-                else -> t.category == currentFilterCategory
+        } else {
+            allTracksCache.filter { t ->
+                val catOk = when (currentFilterCategory) {
+                    FILTER_ALL -> true
+                    FILTER_DOWNLOADING -> t.status == DownloadStatus.DOWNLOADING || t.status == DownloadStatus.QUEUED || t.status == DownloadStatus.FAILED
+                    else -> t.category == currentFilterCategory
+                }
+                val queryOk = q.isEmpty() ||
+                    t.title.lowercase(Locale.ROOT).contains(q) ||
+                    t.categoryName.lowercase(Locale.ROOT).contains(q)
+                catOk && queryOk
             }
-            val queryOk = q.isEmpty() ||
-                t.title.lowercase(Locale.ROOT).contains(q) ||
-                t.categoryName.lowercase(Locale.ROOT).contains(q)
-            catOk && queryOk
         }
+        return LibraryTrackSorter.sort(filtered, currentSortMode)
     }
 
     private fun renderFilteredDownloads() {
@@ -3479,7 +3732,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val repo = VouyApplication.instance.downloadRepository
         val completedCount = allTracksCache.count { it.status == DownloadStatus.COMPLETED }
         val totalBytes = repo.getTotalStorageBytes()
-        lib.tvLibraryStats.text = "$completedCount bài • ${DownloadedTrackAdapter.formatBytes(totalBytes)} • Nghe mọi lúc không cần mạng"
+        lib.tvLibraryStats.text = "$completedCount bài • ${DownloadedTrackAdapter.formatBytes(totalBytes)} • Sắp xếp: ${currentSortMode.shortLabel}"
         lib.tvStorageLocationLabel.text = "Lưu tại: ${repo.getStorageDisplayLabel()}"
 
         val activePlaylist = selectedCustomPlaylistId?.let { pid -> allPlaylistsCache.find { it.id == pid } }
@@ -3541,9 +3794,11 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private fun renderMiniPlayer(state: PlaybackUiState) {
         if (!state.hasTrack) {
             binding.miniPlayerCard.visibility = View.GONE
+            updateMiniPlayerFloatingInsets(isMiniVisible = false)
             return
         }
         binding.miniPlayerCard.visibility = View.VISIBLE
+        updateMiniPlayerFloatingInsets(isMiniVisible = true)
         binding.miniPlayerTitle.text = state.title
 
         val sourceLabel = if (state.isOfflineSource) "Ngoại tuyến" else state.categoryName
@@ -3564,6 +3819,23 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.miniPlayerProgress.progress = if (state.durationMs > 0L) {
             ((state.currentPositionMs * 1000L) / state.durationMs).toInt().coerceIn(0, 1000)
         } else 0
+    }
+
+    private fun updateMiniPlayerFloatingInsets(isMiniVisible: Boolean) {
+        val density = resources.displayMetrics.density
+        val lp = binding.miniPlayerCard.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        if (lp != null) {
+            val desiredBottomMargin = ((if (isBottomMenuHidden) 28f else 6f) * density).toInt()
+            if (lp.bottomMargin != desiredBottomMargin) {
+                lp.bottomMargin = desiredBottomMargin
+                binding.miniPlayerCard.layoutParams = lp
+            }
+        }
+        val rv = binding.libraryPanel.rvDownloadedTracks
+        val desiredBottomPad = ((if (isMiniVisible) 84f else 18f) * density).toInt()
+        if (rv.paddingBottom != desiredBottomPad) {
+            rv.setPadding(rv.paddingLeft, rv.paddingTop, rv.paddingRight, desiredBottomPad)
+        }
     }
 
     private fun setupBackNavigation() {
@@ -3637,6 +3909,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.bottomNav.visibility = if (hidden) View.GONE else View.VISIBLE
         binding.bottomNavDivider.visibility = if (hidden) View.GONE else View.VISIBLE
         binding.btnExitStudioBar.visibility = if (hidden) View.VISIBLE else View.GONE
+        updateMiniPlayerFloatingInsets(isMiniVisible = binding.miniPlayerCard.visibility == View.VISIBLE)
 
         if (hidden && currentWebRouteMode == "tool") {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -4031,8 +4304,10 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.tvGestureHudTitle.setTextColor(Color.parseColor("#FFFBF7"))
         binding.tvGestureHudSub.setTextColor(Color.parseColor(if (isDark) "#B8A995" else "#D8C7BC"))
 
-        binding.miniPlayerCard.setCardBackgroundColor(surfaceColor)
-        binding.miniPlayerCard.strokeColor = dividerColor
+        val miniPlayerBgColor = Color.parseColor(if (isDark) "#EB2A2424" else "#F2FFFFFF")
+        val miniPlayerStrokeColor = Color.parseColor(if (isDark) "#3AE8DCC4" else "#308C4A4A")
+        binding.miniPlayerCard.setCardBackgroundColor(miniPlayerBgColor)
+        binding.miniPlayerCard.strokeColor = miniPlayerStrokeColor
 
         // Thanh thông báo cập nhật gọn phía trên màn hình đồng bộ Sáng / Tối Vô Úy
         binding.updateBannerCard.setCardBackgroundColor(surfaceColor)
@@ -4088,6 +4363,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lib.ivSelectPlaylistIcon.imageTintList = ColorStateList.valueOf(clayColor)
         lib.tvSelectedPlaylistLabel.setTextColor(inkColor)
         lib.ivSelectPlaylistArrow.imageTintList = ColorStateList.valueOf(clayColor)
+        updateSortButtonUi()
 
         lib.btnCreatePlaylist.backgroundTintList = ColorStateList.valueOf(surfaceColor)
         lib.btnCreatePlaylist.strokeColor = ColorStateList.valueOf(dividerColor)

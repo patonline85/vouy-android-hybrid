@@ -249,6 +249,31 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Nút Sắp xếp danh sách đồng bộ chiều cao, bo góc, viền -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardSortTracks"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="8dp"
+            android:clickable="true"
+            android:contentDescription="Sắp xếp danh sách pháp thoại"
+            android:focusable="true"
+            app:cardBackgroundColor="@color/vouy_surface"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/vouy_divider"
+            app:strokeWidth="1dp">
+
+            <ImageView
+                android:id="@+id/ivSortTracksIcon"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
+                android:layout_gravity="center"
+                android:contentDescription="Sắp xếp danh sách pháp thoại"
+                android:src="@drawable/ic_sort"
+                app:tint="@color/vouy_clay" />
+        </com.google.android.material.card.MaterialCardView>
+
         <!-- Nút Tạo Playlist đồng bộ tuyệt đối về chiều cao, bo góc, viền và bảng màu Vô Úy -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCreatePlaylist"
