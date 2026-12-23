@@ -150,6 +150,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var currentSortMode: LibrarySortMode = LibrarySortMode.DEFAULT
     private var isLibraryVisible: Boolean = false
     private var isBottomMenuHidden: Boolean = false
+    private var isMiniPlayerCollapsed: Boolean = false
+    private var isMiniPlayerAnimating: Boolean = false
     @Volatile
     private var isCurrentThemeDark: Boolean = false
     @Volatile
@@ -3279,11 +3281,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     private fun setupMiniPlayer() {
+        val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+        isMiniPlayerCollapsed = prefs.getBoolean(PREF_MINI_PLAYER_COLLAPSED, false)
+
         binding.btnMiniPlayPause.setOnClickListener { audioController.togglePlayPause() }
         binding.btnMiniNext.setOnClickListener { audioController.seekNext() }
         binding.btnMiniClose.setOnClickListener { audioController.stopPlayback() }
         binding.btnMiniSpeed.setOnClickListener { showSpeedDialog() }
         binding.btnMiniTimer.setOnClickListener { showSleepTimerDialog() }
+        binding.btnMiniCollapse.setOnClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            setMiniPlayerCollapsed(collapsed = true, animate = true)
+        }
         binding.btnMiniDownload.setOnClickListener {
             val current = audioController.getCurrentTrackModel()
             if (current != null && current.remoteUrl.isNotBlank()) {
@@ -3295,6 +3304,167 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
         binding.miniPlayerCard.setOnClickListener {
             showFullPlayerSheet()
+        }
+
+        binding.btnMiniCollapsedPlayPause.setOnClickListener { audioController.togglePlayPause() }
+        binding.miniPlayerCollapsedCard.setOnClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            setMiniPlayerCollapsed(collapsed = false, animate = true)
+        }
+
+        // Cho phép vuốt xuống trên trình phát mini để thu gọn, và vuốt lên trên viên thuốc thu gọn để mở lại
+        val swipeThresholdPx = 28f * resources.displayMetrics.density
+        var miniStartY = 0f
+        var miniDragged = false
+        binding.miniPlayerCard.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    miniStartY = event.rawY
+                    miniDragged = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.rawY - miniStartY > swipeThresholdPx) {
+                        miniDragged = true
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (miniDragged && event.rawY - miniStartY > swipeThresholdPx) {
+                        v.isPressed = false
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        setMiniPlayerCollapsed(collapsed = true, animate = true)
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
+
+        var pillStartY = 0f
+        var pillDragged = false
+        binding.miniPlayerCollapsedCard.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pillStartY = event.rawY
+                    pillDragged = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (pillStartY - event.rawY > swipeThresholdPx) {
+                        pillDragged = true
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (pillDragged && pillStartY - event.rawY > swipeThresholdPx) {
+                        v.isPressed = false
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        setMiniPlayerCollapsed(collapsed = false, animate = true)
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
+    }
+
+    private fun resetMiniPlayerViewTransforms() {
+        binding.miniPlayerCard.animate().cancel()
+        binding.miniPlayerCollapsedCard.animate().cancel()
+        binding.miniPlayerCard.alpha = 1f
+        binding.miniPlayerCard.translationY = 0f
+        binding.miniPlayerCard.scaleX = 1f
+        binding.miniPlayerCard.scaleY = 1f
+        binding.miniPlayerCollapsedCard.alpha = 1f
+        binding.miniPlayerCollapsedCard.translationY = 0f
+        binding.miniPlayerCollapsedCard.scaleX = 1f
+        binding.miniPlayerCollapsedCard.scaleY = 1f
+        isMiniPlayerAnimating = false
+    }
+
+    private fun setMiniPlayerCollapsed(collapsed: Boolean, animate: Boolean) {
+        isMiniPlayerCollapsed = collapsed
+        getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREF_MINI_PLAYER_COLLAPSED, collapsed)
+            .apply()
+
+        val hasTrack = audioController.state.value.hasTrack
+        val density = resources.displayMetrics.density
+        resetMiniPlayerViewTransforms()
+
+        if (!hasTrack) {
+            binding.miniPlayerCard.visibility = View.GONE
+            binding.miniPlayerCollapsedCard.visibility = View.GONE
+            updateMiniPlayerFloatingInsets(isMiniVisible = false)
+            return
+        }
+
+        updateMiniPlayerFloatingInsets(isMiniVisible = true)
+
+        if (!animate) {
+            binding.miniPlayerCard.visibility = if (collapsed) View.GONE else View.VISIBLE
+            binding.miniPlayerCollapsedCard.visibility = if (collapsed) View.VISIBLE else View.GONE
+            return
+        }
+
+        val slidePx = 12f * density
+        isMiniPlayerAnimating = true
+        if (collapsed) {
+            binding.miniPlayerCard.animate()
+                .alpha(0f)
+                .translationY(slidePx)
+                .setDuration(140L)
+                .withEndAction {
+                    binding.miniPlayerCard.visibility = View.GONE
+                    binding.miniPlayerCard.alpha = 1f
+                    binding.miniPlayerCard.translationY = 0f
+                }
+                .start()
+
+            binding.miniPlayerCollapsedCard.apply {
+                alpha = 0f
+                scaleX = 0.88f
+                scaleY = 0.88f
+                translationY = slidePx
+                visibility = View.VISIBLE
+                animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationY(0f)
+                    .setDuration(180L)
+                    .withEndAction {
+                        isMiniPlayerAnimating = false
+                    }
+                    .start()
+            }
+        } else {
+            binding.miniPlayerCollapsedCard.animate()
+                .alpha(0f)
+                .scaleX(0.88f)
+                .scaleY(0.88f)
+                .translationY(slidePx)
+                .setDuration(130L)
+                .withEndAction {
+                    binding.miniPlayerCollapsedCard.visibility = View.GONE
+                    binding.miniPlayerCollapsedCard.alpha = 1f
+                    binding.miniPlayerCollapsedCard.scaleX = 1f
+                    binding.miniPlayerCollapsedCard.scaleY = 1f
+                    binding.miniPlayerCollapsedCard.translationY = 0f
+                }
+                .start()
+
+            binding.miniPlayerCard.apply {
+                alpha = 0f
+                translationY = slidePx
+                visibility = View.VISIBLE
+                animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180L)
+                    .withEndAction {
+                        isMiniPlayerAnimating = false
+                    }
+                    .start()
+            }
         }
     }
 
@@ -3809,11 +3979,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
 
     private fun renderMiniPlayer(state: PlaybackUiState) {
         if (!state.hasTrack) {
+            resetMiniPlayerViewTransforms()
             binding.miniPlayerCard.visibility = View.GONE
+            binding.miniPlayerCollapsedCard.visibility = View.GONE
             updateMiniPlayerFloatingInsets(isMiniVisible = false)
             return
         }
-        binding.miniPlayerCard.visibility = View.VISIBLE
+        if (!isMiniPlayerAnimating) {
+            binding.miniPlayerCard.visibility = if (isMiniPlayerCollapsed) View.GONE else View.VISIBLE
+            binding.miniPlayerCollapsedCard.visibility = if (isMiniPlayerCollapsed) View.VISIBLE else View.GONE
+        }
         updateMiniPlayerFloatingInsets(isMiniVisible = true)
         binding.miniPlayerTitle.text = state.title
 
@@ -3828,27 +4003,42 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         } else ""
         binding.miniPlayerSub.text = "$sourceLabel • $clock$sleepSuffix"
 
-        binding.btnMiniDownload.visibility = if (state.isOfflineSource) View.GONE else View.VISIBLE
-        binding.btnMiniPlayPause.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-        // B22: Hiển thị chính xác 1.25x, 1.75x, 1x
-        binding.btnMiniSpeed.text = "${speedFormatter.format(state.playbackSpeed)}x"
-        binding.miniPlayerProgress.progress = if (state.durationMs > 0L) {
+        val playPauseIcon = if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
+        val progress = if (state.durationMs > 0L) {
             ((state.currentPositionMs * 1000L) / state.durationMs).toInt().coerceIn(0, 1000)
         } else 0
+
+        binding.btnMiniDownload.visibility = if (state.isOfflineSource) View.GONE else View.VISIBLE
+        binding.btnMiniPlayPause.setImageResource(playPauseIcon)
+        binding.btnMiniCollapsedPlayPause.setImageResource(playPauseIcon)
+        // B22: Hiển thị chính xác 1.25x, 1.75x, 1x
+        binding.btnMiniSpeed.text = "${speedFormatter.format(state.playbackSpeed)}x"
+        binding.miniPlayerProgress.progress = progress
+        binding.miniPlayerCollapsedProgress.progress = progress
     }
 
     private fun updateMiniPlayerFloatingInsets(isMiniVisible: Boolean) {
         val density = resources.displayMetrics.density
-        val lp = binding.miniPlayerCard.layoutParams as? android.view.ViewGroup.MarginLayoutParams
-        if (lp != null) {
-            val desiredBottomMargin = ((if (isBottomMenuHidden) 28f else 6f) * density).toInt()
+        val desiredBottomMargin = ((if (isBottomMenuHidden) 28f else 6f) * density).toInt()
+        (binding.miniPlayerCard.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
             if (lp.bottomMargin != desiredBottomMargin) {
                 lp.bottomMargin = desiredBottomMargin
                 binding.miniPlayerCard.layoutParams = lp
             }
         }
+        (binding.miniPlayerCollapsedCard.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+            if (lp.bottomMargin != desiredBottomMargin) {
+                lp.bottomMargin = desiredBottomMargin
+                binding.miniPlayerCollapsedCard.layoutParams = lp
+            }
+        }
         val rv = binding.libraryPanel.rvDownloadedTracks
-        val desiredBottomPad = ((if (isMiniVisible) 84f else 18f) * density).toInt()
+        val desiredPadDp = when {
+            !isMiniVisible -> 18f
+            isMiniPlayerCollapsed -> 56f
+            else -> 84f
+        }
+        val desiredBottomPad = (desiredPadDp * density).toInt()
         if (rv.paddingBottom != desiredBottomPad) {
             rv.setPadding(rv.paddingLeft, rv.paddingTop, rv.paddingRight, desiredBottomPad)
         }
@@ -3925,7 +4115,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.bottomNav.visibility = if (hidden) View.GONE else View.VISIBLE
         binding.bottomNavDivider.visibility = if (hidden) View.GONE else View.VISIBLE
         binding.btnExitStudioBar.visibility = if (hidden) View.VISIBLE else View.GONE
-        updateMiniPlayerFloatingInsets(isMiniVisible = binding.miniPlayerCard.visibility == View.VISIBLE)
+        updateMiniPlayerFloatingInsets(isMiniVisible = audioController.state.value.hasTrack)
 
         if (hidden && currentWebRouteMode == "tool") {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -4324,6 +4514,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val miniPlayerStrokeColor = Color.parseColor(if (isDark) "#3AE8DCC4" else "#308C4A4A")
         binding.miniPlayerCard.setCardBackgroundColor(miniPlayerBgColor)
         binding.miniPlayerCard.strokeColor = miniPlayerStrokeColor
+        binding.miniPlayerCollapsedCard.setCardBackgroundColor(miniPlayerBgColor)
+        binding.miniPlayerCollapsedCard.strokeColor = miniPlayerStrokeColor
 
         // Thanh thông báo cập nhật gọn phía trên màn hình đồng bộ Sáng / Tối Vô Úy
         binding.updateBannerCard.setCardBackgroundColor(surfaceColor)
@@ -4345,7 +4537,12 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.btnMiniPlayPause.imageTintList = ColorStateList.valueOf(clayColor)
         binding.btnMiniPlayPause.backgroundTintList = ColorStateList.valueOf(pillBgColor)
         binding.btnMiniNext.imageTintList = ColorStateList.valueOf(inkColor)
+        binding.btnMiniCollapse.imageTintList = ColorStateList.valueOf(mutedColor)
         binding.btnMiniClose.imageTintList = ColorStateList.valueOf(mutedColor)
+        binding.miniPlayerCollapsedProgress.progressTintList = ColorStateList.valueOf(clayColor)
+        binding.btnMiniCollapsedPlayPause.imageTintList = ColorStateList.valueOf(clayColor)
+        binding.btnMiniCollapsedPlayPause.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        binding.ivMiniCollapsedExpand.imageTintList = ColorStateList.valueOf(mutedColor)
 
         val navColors = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
@@ -4978,6 +5175,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         private const val THEME_LIGHT = "light"
         private const val THEME_DARK = "dark"
         private const val PREF_CLIPBOARD_CONSENT = "clipboard_paste_consent"
+        private const val PREF_MINI_PLAYER_COLLAPSED = "mini_player_collapsed"
         private const val CLIPBOARD_GRANTED = "granted"
         private const val CLIPBOARD_DENIED = "denied"
         private const val CLIPBOARD_PROMPT = "prompt"
