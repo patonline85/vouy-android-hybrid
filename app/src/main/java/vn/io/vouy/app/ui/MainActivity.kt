@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var isBottomMenuHidden: Boolean = false
     private var isMiniPlayerCollapsed: Boolean = false
     private var isMiniPlayerAnimating: Boolean = false
+    private var lotusPulseAnimator: android.animation.AnimatorSet? = null
     @Volatile
     private var isCurrentThemeDark: Boolean = false
     @Volatile
@@ -600,6 +601,8 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     }
 
     override fun onDestroy() {
+        lotusPulseAnimator?.cancel()
+        lotusPulseAnimator = null
         updateDownloadJob?.cancel()
         unregisterNetworkMonitor()
         mainHandler.removeCallbacksAndMessages(null)
@@ -3284,11 +3287,18 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         val prefs = getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
         isMiniPlayerCollapsed = prefs.getBoolean(PREF_MINI_PLAYER_COLLAPSED, false)
 
+        binding.miniPlayerLotusOrb.setShowStateBadge(false)
+        binding.miniPlayerCollapsedOrb.setShowStateBadge(true)
+
         binding.btnMiniPlayPause.setOnClickListener { audioController.togglePlayPause() }
         binding.btnMiniNext.setOnClickListener { audioController.seekNext() }
         binding.btnMiniClose.setOnClickListener { audioController.stopPlayback() }
         binding.btnMiniSpeed.setOnClickListener { showSpeedDialog() }
         binding.btnMiniTimer.setOnClickListener { showSleepTimerDialog() }
+        binding.miniPlayerLotusOrb.setOnClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            setMiniPlayerCollapsed(collapsed = true, animate = true)
+        }
         binding.btnMiniCollapse.setOnClickListener { view ->
             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             setMiniPlayerCollapsed(collapsed = true, animate = true)
@@ -3306,13 +3316,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             showFullPlayerSheet()
         }
 
-        binding.btnMiniCollapsedPlayPause.setOnClickListener { audioController.togglePlayPause() }
         binding.miniPlayerCollapsedCard.setOnClickListener { view ->
             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             setMiniPlayerCollapsed(collapsed = false, animate = true)
         }
+        binding.miniPlayerCollapsedCard.setOnLongClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            audioController.togglePlayPause()
+            true
+        }
 
-        // Cho phép vuốt xuống trên trình phát mini để thu gọn, và vuốt lên trên viên thuốc thu gọn để mở lại
+        // Cho phép vuốt xuống trên trình phát mini để thu gọn về bông hoa sen, và vuốt lên trên bông hoa sen để mở rộng
         val swipeThresholdPx = 28f * resources.displayMetrics.density
         var miniStartY = 0f
         var miniDragged = false
@@ -3339,21 +3353,21 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             false
         }
 
-        var pillStartY = 0f
-        var pillDragged = false
+        var orbStartY = 0f
+        var orbDragged = false
         binding.miniPlayerCollapsedCard.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    pillStartY = event.rawY
-                    pillDragged = false
+                    orbStartY = event.rawY
+                    orbDragged = false
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (pillStartY - event.rawY > swipeThresholdPx) {
-                        pillDragged = true
+                    if (orbStartY - event.rawY > swipeThresholdPx) {
+                        orbDragged = true
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (pillDragged && pillStartY - event.rawY > swipeThresholdPx) {
+                    if (orbDragged && orbStartY - event.rawY > swipeThresholdPx) {
                         v.isPressed = false
                         v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                         setMiniPlayerCollapsed(collapsed = false, animate = true)
@@ -3379,6 +3393,42 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         isMiniPlayerAnimating = false
     }
 
+    private fun updateLotusPulseAnimation(shouldPulse: Boolean) {
+        val pulseView = binding.miniPlayerLotusPulse
+        if (!shouldPulse) {
+            lotusPulseAnimator?.cancel()
+            lotusPulseAnimator = null
+            pulseView.visibility = View.GONE
+            pulseView.alpha = 0f
+            pulseView.scaleX = 0.8f
+            pulseView.scaleY = 0.8f
+            return
+        }
+        pulseView.visibility = View.VISIBLE
+        if (lotusPulseAnimator?.isRunning == true) return
+
+        val scaleX = android.animation.ObjectAnimator.ofFloat(pulseView, View.SCALE_X, 0.78f, 1.08f).apply {
+            duration = 2800L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.RESTART
+        }
+        val scaleY = android.animation.ObjectAnimator.ofFloat(pulseView, View.SCALE_Y, 0.78f, 1.08f).apply {
+            duration = 2800L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.RESTART
+        }
+        val alpha = android.animation.ObjectAnimator.ofFloat(pulseView, View.ALPHA, 0.45f, 0.0f).apply {
+            duration = 2800L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            repeatMode = android.animation.ValueAnimator.RESTART
+        }
+        lotusPulseAnimator = android.animation.AnimatorSet().apply {
+            interpolator = android.view.animation.DecelerateInterpolator()
+            playTogether(scaleX, scaleY, alpha)
+            start()
+        }
+    }
+
     private fun setMiniPlayerCollapsed(collapsed: Boolean, animate: Boolean) {
         isMiniPlayerCollapsed = collapsed
         getSharedPreferences("vouy_settings", Context.MODE_PRIVATE)
@@ -3386,15 +3436,22 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             .putBoolean(PREF_MINI_PLAYER_COLLAPSED, collapsed)
             .apply()
 
-        val hasTrack = audioController.state.value.hasTrack
-        val density = resources.displayMetrics.density
+        val state = audioController.state.value
+        val hasTrack = state.hasTrack
         resetMiniPlayerViewTransforms()
 
         if (!hasTrack) {
             binding.miniPlayerCard.visibility = View.GONE
             binding.miniPlayerCollapsedCard.visibility = View.GONE
+            updateLotusPulseAnimation(shouldPulse = false)
             updateMiniPlayerFloatingInsets(isMiniVisible = false)
             return
+        }
+
+        if (collapsed) {
+            binding.miniPlayerCollapsedOrb.syncRotationFrom(binding.miniPlayerLotusOrb)
+        } else {
+            binding.miniPlayerLotusOrb.syncRotationFrom(binding.miniPlayerCollapsedOrb)
         }
 
         updateMiniPlayerFloatingInsets(isMiniVisible = true)
@@ -3402,64 +3459,74 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         if (!animate) {
             binding.miniPlayerCard.visibility = if (collapsed) View.GONE else View.VISIBLE
             binding.miniPlayerCollapsedCard.visibility = if (collapsed) View.VISIBLE else View.GONE
+            updateLotusPulseAnimation(shouldPulse = collapsed && state.isPlaying)
             return
         }
 
-        val slidePx = 12f * density
         isMiniPlayerAnimating = true
         if (collapsed) {
+            if (binding.miniPlayerCard.width > 0) {
+                binding.miniPlayerCard.pivotX = binding.miniPlayerCard.width.toFloat()
+                binding.miniPlayerCard.pivotY = binding.miniPlayerCard.height * 0.5f
+            }
             binding.miniPlayerCard.animate()
                 .alpha(0f)
-                .translationY(slidePx)
-                .setDuration(140L)
+                .scaleX(0.82f)
+                .scaleY(0.88f)
+                .setDuration(150L)
                 .withEndAction {
                     binding.miniPlayerCard.visibility = View.GONE
                     binding.miniPlayerCard.alpha = 1f
-                    binding.miniPlayerCard.translationY = 0f
+                    binding.miniPlayerCard.scaleX = 1f
+                    binding.miniPlayerCard.scaleY = 1f
                 }
                 .start()
 
             binding.miniPlayerCollapsedCard.apply {
                 alpha = 0f
-                scaleX = 0.88f
-                scaleY = 0.88f
-                translationY = slidePx
+                scaleX = 0.72f
+                scaleY = 0.72f
                 visibility = View.VISIBLE
                 animate()
                     .alpha(1f)
                     .scaleX(1f)
                     .scaleY(1f)
-                    .translationY(0f)
-                    .setDuration(180L)
+                    .setDuration(190L)
                     .withEndAction {
                         isMiniPlayerAnimating = false
+                        updateLotusPulseAnimation(shouldPulse = audioController.state.value.let { it.hasTrack && it.isPlaying && isMiniPlayerCollapsed })
                     }
                     .start()
             }
         } else {
+            updateLotusPulseAnimation(shouldPulse = false)
             binding.miniPlayerCollapsedCard.animate()
                 .alpha(0f)
-                .scaleX(0.88f)
-                .scaleY(0.88f)
-                .translationY(slidePx)
+                .scaleX(0.76f)
+                .scaleY(0.76f)
                 .setDuration(130L)
                 .withEndAction {
                     binding.miniPlayerCollapsedCard.visibility = View.GONE
                     binding.miniPlayerCollapsedCard.alpha = 1f
                     binding.miniPlayerCollapsedCard.scaleX = 1f
                     binding.miniPlayerCollapsedCard.scaleY = 1f
-                    binding.miniPlayerCollapsedCard.translationY = 0f
                 }
                 .start()
 
             binding.miniPlayerCard.apply {
                 alpha = 0f
-                translationY = slidePx
+                if (width > 0) {
+                    pivotX = width.toFloat()
+                    pivotY = height * 0.5f
+                }
+                scaleX = 0.86f
+                scaleY = 0.90f
                 visibility = View.VISIBLE
                 animate()
                     .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(180L)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(190L)
                     .withEndAction {
                         isMiniPlayerAnimating = false
                     }
@@ -3982,12 +4049,16 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
             resetMiniPlayerViewTransforms()
             binding.miniPlayerCard.visibility = View.GONE
             binding.miniPlayerCollapsedCard.visibility = View.GONE
+            binding.miniPlayerLotusOrb.updatePlayback(isPlaying = false, progress = 0f)
+            binding.miniPlayerCollapsedOrb.updatePlayback(isPlaying = false, progress = 0f)
+            updateLotusPulseAnimation(shouldPulse = false)
             updateMiniPlayerFloatingInsets(isMiniVisible = false)
             return
         }
         if (!isMiniPlayerAnimating) {
             binding.miniPlayerCard.visibility = if (isMiniPlayerCollapsed) View.GONE else View.VISIBLE
             binding.miniPlayerCollapsedCard.visibility = if (isMiniPlayerCollapsed) View.VISIBLE else View.GONE
+            updateLotusPulseAnimation(shouldPulse = isMiniPlayerCollapsed && state.isPlaying)
         }
         updateMiniPlayerFloatingInsets(isMiniVisible = true)
         binding.miniPlayerTitle.text = state.title
@@ -4004,22 +4075,22 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.miniPlayerSub.text = "$sourceLabel • $clock$sleepSuffix"
 
         val playPauseIcon = if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play
-        val progress = if (state.durationMs > 0L) {
-            ((state.currentPositionMs * 1000L) / state.durationMs).toInt().coerceIn(0, 1000)
-        } else 0
+        val progressFraction = if (state.durationMs > 0L) {
+            (state.currentPositionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
 
         binding.btnMiniDownload.visibility = if (state.isOfflineSource) View.GONE else View.VISIBLE
         binding.btnMiniPlayPause.setImageResource(playPauseIcon)
-        binding.btnMiniCollapsedPlayPause.setImageResource(playPauseIcon)
         // B22: Hiển thị chính xác 1.25x, 1.75x, 1x
         binding.btnMiniSpeed.text = "${speedFormatter.format(state.playbackSpeed)}x"
-        binding.miniPlayerProgress.progress = progress
-        binding.miniPlayerCollapsedProgress.progress = progress
+        binding.miniPlayerLotusOrb.updatePlayback(state.isPlaying, progressFraction)
+        binding.miniPlayerCollapsedOrb.updatePlayback(state.isPlaying, progressFraction)
     }
 
     private fun updateMiniPlayerFloatingInsets(isMiniVisible: Boolean) {
         val density = resources.displayMetrics.density
         val desiredBottomMargin = ((if (isBottomMenuHidden) 28f else 6f) * density).toInt()
+        val pulseBottomMargin = (desiredBottomMargin - (6f * density).toInt()).coerceAtLeast(0)
         (binding.miniPlayerCard.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
             if (lp.bottomMargin != desiredBottomMargin) {
                 lp.bottomMargin = desiredBottomMargin
@@ -4032,11 +4103,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
                 binding.miniPlayerCollapsedCard.layoutParams = lp
             }
         }
+        (binding.miniPlayerLotusPulse.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+            if (lp.bottomMargin != pulseBottomMargin) {
+                lp.bottomMargin = pulseBottomMargin
+                binding.miniPlayerLotusPulse.layoutParams = lp
+            }
+        }
         val rv = binding.libraryPanel.rvDownloadedTracks
         val desiredPadDp = when {
             !isMiniVisible -> 18f
-            isMiniPlayerCollapsed -> 56f
-            else -> 84f
+            isMiniPlayerCollapsed -> 64f
+            else -> 76f
         }
         val desiredBottomPad = (desiredPadDp * density).toInt()
         if (rv.paddingBottom != desiredBottomPad) {
@@ -4510,12 +4587,17 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.tvGestureHudTitle.setTextColor(Color.parseColor("#FFFBF7"))
         binding.tvGestureHudSub.setTextColor(Color.parseColor(if (isDark) "#B8A995" else "#D8C7BC"))
 
-        val miniPlayerBgColor = Color.parseColor(if (isDark) "#EB2A2424" else "#F2FFFFFF")
-        val miniPlayerStrokeColor = Color.parseColor(if (isDark) "#3AE8DCC4" else "#308C4A4A")
+        val miniPlayerBgColor = Color.parseColor(if (isDark) "#F02A2424" else "#F7FFFFFF")
+        val miniPlayerStrokeColor = Color.parseColor(if (isDark) "#33E8DCC4" else "#388C4A4A")
+        val lotusPulseColor = Color.parseColor(if (isDark) "#40D49090" else "#388C4A4A")
+        val lotusPrimaryBtnBg = Color.parseColor("#8C4A4A")
         binding.miniPlayerCard.setCardBackgroundColor(miniPlayerBgColor)
         binding.miniPlayerCard.strokeColor = miniPlayerStrokeColor
         binding.miniPlayerCollapsedCard.setCardBackgroundColor(miniPlayerBgColor)
         binding.miniPlayerCollapsedCard.strokeColor = miniPlayerStrokeColor
+        binding.miniPlayerLotusOrb.setDarkTheme(isDark)
+        binding.miniPlayerCollapsedOrb.setDarkTheme(isDark)
+        binding.miniPlayerLotusPulse.backgroundTintList = ColorStateList.valueOf(lotusPulseColor)
 
         // Thanh thông báo cập nhật gọn phía trên màn hình đồng bộ Sáng / Tối Vô Úy
         binding.updateBannerCard.setCardBackgroundColor(surfaceColor)
@@ -4529,20 +4611,15 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.btnUpdateBannerDismiss.imageTintList = ColorStateList.valueOf(mutedColor)
         binding.miniPlayerTitle.setTextColor(inkColor)
         binding.miniPlayerSub.setTextColor(mutedColor)
-        binding.miniPlayerProgress.progressTintList = ColorStateList.valueOf(clayColor)
         binding.btnMiniDownload.imageTintList = ColorStateList.valueOf(clayColor)
         binding.btnMiniSpeed.setTextColor(clayColor)
         binding.btnMiniSpeed.backgroundTintList = ColorStateList.valueOf(pillBgColor)
         binding.btnMiniTimer.imageTintList = ColorStateList.valueOf(mutedColor)
-        binding.btnMiniPlayPause.imageTintList = ColorStateList.valueOf(clayColor)
-        binding.btnMiniPlayPause.backgroundTintList = ColorStateList.valueOf(pillBgColor)
+        binding.btnMiniPlayPause.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        binding.btnMiniPlayPause.backgroundTintList = ColorStateList.valueOf(lotusPrimaryBtnBg)
         binding.btnMiniNext.imageTintList = ColorStateList.valueOf(inkColor)
         binding.btnMiniCollapse.imageTintList = ColorStateList.valueOf(mutedColor)
         binding.btnMiniClose.imageTintList = ColorStateList.valueOf(mutedColor)
-        binding.miniPlayerCollapsedProgress.progressTintList = ColorStateList.valueOf(clayColor)
-        binding.btnMiniCollapsedPlayPause.imageTintList = ColorStateList.valueOf(clayColor)
-        binding.btnMiniCollapsedPlayPause.backgroundTintList = ColorStateList.valueOf(pillBgColor)
-        binding.ivMiniCollapsedExpand.imageTintList = ColorStateList.valueOf(mutedColor)
 
         val navColors = ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),

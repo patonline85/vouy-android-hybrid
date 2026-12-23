@@ -279,7 +279,7 @@
                     android:textSize="11.5sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
-        <!-- Trình phát thu gọn nổi mềm phía trên menu chính (viền ngoài trong suốt hoàn toàn) -->
+        <!-- Trình phát mini dạng viên thuốc bo tròn đồng bộ #lotus-mini-player của Radio Vô Úy -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/miniPlayerCard"
             android:layout_width="match_parent"
@@ -289,223 +289,180 @@
             android:layout_marginBottom="6dp"
             android:elevation="5dp"
             android:visibility="gone"
-            app:cardBackgroundColor="#F2FFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="4dp"
-            app:strokeColor="@color/vouy_divider"
+            app:cardBackgroundColor="#F7FFFFFF"
+            app:cardCornerRadius="25dp"
+            app:cardElevation="5dp"
+            app:strokeColor="#388C4A4A"
             app:strokeWidth="1dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="4dp">
 
-                <ProgressBar
-                    android:id="@+id/miniPlayerProgress"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="2.5dp"
-                    android:max="1000"
-                    android:progress="0"
-                    android:progressTint="@color/vouy_clay" />
+                <vn.io.vouy.app.ui.LotusMiniOrbView
+                    android:id="@+id/miniPlayerLotusOrb"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="Thu gọn trình phát về bông hoa sen"
+                    android:focusable="true" />
 
                 <LinearLayout
-                    android:layout_width="match_parent"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="6dp"
-                    android:paddingVertical="6dp">
-
-                    <ImageView
-                        android:id="@+id/ivMiniLotus"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:contentDescription="@string/app_name"
-                        android:src="@drawable/ic_vouy_logo" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginHorizontal="6dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/miniPlayerTitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:textColor="@color/vouy_ink"
-                            android:textSize="12.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/miniPlayerSub"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:textColor="@color/vouy_ink_muted"
-                            android:textSize="10.5sp" />
-                    </LinearLayout>
-
-                    <ImageButton
-                        android:id="@+id/btnMiniDownload"
-                        android:layout_width="26dp"
-                        android:layout_height="28dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Tải bài đang nghe"
-                        android:padding="3dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_download"
-                        app:tint="@color/vouy_clay" />
+                    android:layout_marginHorizontal="6dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
-                        android:id="@+id/btnMiniSpeed"
-                        android:layout_width="wrap_content"
-                        android:layout_height="25dp"
-                        android:layout_marginHorizontal="1dp"
-                        android:background="@drawable/bg_pill_soft"
-                        android:gravity="center"
-                        android:paddingHorizontal="6dp"
-                        android:text="1x"
-                        android:textColor="@color/vouy_clay"
-                        android:textSize="10.5sp"
+                        android:id="@+id/miniPlayerTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/vouy_ink"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
-                    <ImageButton
-                        android:id="@+id/btnMiniTimer"
-                        android:layout_width="26dp"
-                        android:layout_height="28dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Hẹn giờ tắt"
-                        android:padding="3dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_timer"
-                        app:tint="@color/vouy_ink_muted" />
-
-                    <ImageButton
-                        android:id="@+id/btnMiniPlayPause"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_marginHorizontal="1dp"
-                        android:background="@drawable/bg_pill_soft"
-                        android:contentDescription="Phát hoặc Tạm dừng"
-                        android:padding="4dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_play"
-                        app:tint="@color/vouy_clay" />
-
-                    <ImageButton
-                        android:id="@+id/btnMiniNext"
-                        android:layout_width="26dp"
-                        android:layout_height="28dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Bài tiếp theo"
-                        android:padding="3dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_skip_next"
-                        app:tint="@color/vouy_ink" />
-
-                    <ImageButton
-                        android:id="@+id/btnMiniCollapse"
-                        android:layout_width="24dp"
-                        android:layout_height="28dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Thu gọn trình phát"
-                        android:padding="3dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_chevron_down"
-                        app:tint="@color/vouy_ink_muted" />
-
-                    <ImageButton
-                        android:id="@+id/btnMiniClose"
-                        android:layout_width="24dp"
-                        android:layout_height="28dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="Đóng trình phát"
-                        android:padding="4dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_close"
-                        app:tint="@color/vouy_ink_muted" />
+                    <TextView
+                        android:id="@+id/miniPlayerSub"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="@color/vouy_ink_muted"
+                        android:textSize="10sp" />
                 </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/btnMiniDownload"
+                    android:layout_width="26dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Tải bài đang nghe"
+                    android:padding="3dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_download"
+                    app:tint="@color/vouy_clay" />
+
+                <TextView
+                    android:id="@+id/btnMiniSpeed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="25dp"
+                    android:layout_marginHorizontal="1dp"
+                    android:background="@drawable/bg_pill_soft"
+                    android:gravity="center"
+                    android:paddingHorizontal="6dp"
+                    android:text="1x"
+                    android:textColor="@color/vouy_clay"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/btnMiniTimer"
+                    android:layout_width="26dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Hẹn giờ tắt"
+                    android:padding="3dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_timer"
+                    app:tint="@color/vouy_ink_muted" />
+
+                <ImageButton
+                    android:id="@+id/btnMiniPlayPause"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_marginHorizontal="2dp"
+                    android:background="@drawable/bg_pill_soft"
+                    android:backgroundTint="@color/vouy_clay"
+                    android:contentDescription="Phát hoặc Tạm dừng"
+                    android:padding="5dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_play"
+                    app:tint="@android:color/white" />
+
+                <ImageButton
+                    android:id="@+id/btnMiniNext"
+                    android:layout_width="26dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Bài tiếp theo"
+                    android:padding="3dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_skip_next"
+                    app:tint="@color/vouy_ink" />
+
+                <ImageButton
+                    android:id="@+id/btnMiniCollapse"
+                    android:layout_width="24dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Thu gọn trình phát"
+                    android:padding="3dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_chevron_down"
+                    app:tint="@color/vouy_ink_muted" />
+
+                <ImageButton
+                    android:id="@+id/btnMiniClose"
+                    android:layout_width="24dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Đóng trình phát"
+                    android:padding="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_close"
+                    app:tint="@color/vouy_ink_muted" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Viên thuốc thu gọn của trình phát mini ở góc dưới phải (tránh che menu trái/giữa) -->
+        <!-- Vòng hào quang nhịp thở nhẹ phía sau Bông Hoa Sen khi đang phát ở trạng thái thu gọn -->
+        <View
+            android:id="@+id/miniPlayerLotusPulse"
+            android:layout_width="58dp"
+            android:layout_height="58dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="4dp"
+            android:layout_marginBottom="0dp"
+            android:alpha="0"
+            android:background="@drawable/bg_lotus_pulse_ring"
+            android:clickable="false"
+            android:elevation="4dp"
+            android:focusable="false"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
+        <!-- Trình phát thu gọn hình Bông Hoa Sen xoay tròn kèm vòng tiến trình & huy hiệu Phát/Dừng (đồng bộ #lotus-mini-player) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/miniPlayerCollapsedCard"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:layout_gravity="bottom|end"
             android:layout_marginEnd="10dp"
             android:layout_marginBottom="6dp"
             android:clickable="true"
-            android:contentDescription="Mở rộng trình phát"
+            android:contentDescription="Mở rộng trình phát pháp thoại"
             android:elevation="5dp"
             android:focusable="true"
             android:visibility="gone"
-            app:cardBackgroundColor="#F2FFFFFF"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="4dp"
-            app:strokeColor="@color/vouy_divider"
+            app:cardBackgroundColor="#F7FFFFFF"
+            app:cardCornerRadius="23dp"
+            app:cardElevation="5dp"
+            app:strokeColor="#388C4A4A"
             app:strokeWidth="1dp">
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="6dp"
-                    android:paddingTop="5dp"
-                    android:paddingEnd="5dp"
-                    android:paddingBottom="4dp">
-
-                    <ImageView
-                        android:id="@+id/ivMiniCollapsedLotus"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
-                        android:contentDescription="@string/app_name"
-                        android:src="@drawable/ic_vouy_logo" />
-
-                    <ImageButton
-                        android:id="@+id/btnMiniCollapsedPlayPause"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:layout_marginStart="5dp"
-                        android:background="@drawable/bg_pill_soft"
-                        android:contentDescription="Phát hoặc Tạm dừng"
-                        android:padding="4dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_play"
-                        app:tint="@color/vouy_clay" />
-
-                    <ImageView
-                        android:id="@+id/ivMiniCollapsedExpand"
-                        android:layout_width="18dp"
-                        android:layout_height="22dp"
-                        android:layout_marginStart="2dp"
-                        android:contentDescription="Mở rộng trình phát"
-                        android:src="@drawable/ic_chevron_up"
-                        app:tint="@color/vouy_ink_muted" />
-                </LinearLayout>
-
-                <ProgressBar
-                    android:id="@+id/miniPlayerCollapsedProgress"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="match_parent"
-                    android:layout_height="2dp"
-                    android:max="1000"
-                    android:progress="0"
-                    android:progressTint="@color/vouy_clay" />
-            </LinearLayout>
+            <vn.io.vouy.app.ui.LotusMiniOrbView
+                android:id="@+id/miniPlayerCollapsedOrb"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
         </com.google.android.material.card.MaterialCardView>
     </FrameLayout>
 
