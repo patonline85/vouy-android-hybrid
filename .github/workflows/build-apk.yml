@@ -22,10 +22,15 @@ on:
         required: false
         default: ""
       publish_release:
-        description: "Đăng file APK lên GitHub Releases (chỉ APK, không gồm AAB)"
+        description: "Đăng file APK lên GitHub Releases (tắt mặc định để tiết kiệm gói miễn phí)"
         required: false
         type: boolean
-        default: true
+        default: false
+      upload_github_artifact:
+        description: "Lưu file APK lên GitHub Actions Artifacts (tắt mặc định, tránh đầy giới hạn 500 MB)"
+        required: false
+        type: boolean
+        default: false
       upload_r2:
         description: "Tải file APK lên Cloudflare R2 (dl.vouy.io.vn)"
         required: false
@@ -40,10 +45,10 @@ on:
           - staging
           - public
       build_play_aab:
-        description: "Đóng gói thêm Play AAB (lưu riêng trong Actions Artifacts)"
+        description: "Đóng gói thêm Play AAB (tắt mặc định khi chưa phát hành Google Play)"
         required: false
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: build-android-${{ github.ref }}
@@ -85,6 +90,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
           INPUT_PUBLISH_RELEASE: ${{ github.event.inputs.publish_release }}
+          INPUT_UPLOAD_GITHUB_ARTIFACT: ${{ github.event.inputs.upload_github_artifact }}
           INPUT_UPLOAD_R2: ${{ github.event.inputs.upload_r2 }}
           INPUT_R2_CHANNEL: ${{ github.event.inputs.r2_channel }}
           INPUT_BUILD_PLAY_AAB: ${{ github.event.inputs.build_play_aab }}
@@ -105,28 +111,30 @@ jobs:
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             SHOULD_RELEASE="$([[ "$INPUT_PUBLISH_RELEASE" == "true" ]] && echo "true" || echo "false")"
+            SHOULD_ARTIFACT="$([[ "$INPUT_UPLOAD_GITHUB_ARTIFACT" == "true" ]] && echo "true" || echo "false")"
             SHOULD_R2="$([[ "$INPUT_UPLOAD_R2" == "true" ]] && echo "true" || echo "false")"
             SHOULD_AAB="$([[ "$INPUT_BUILD_PLAY_AAB" == "true" ]] && echo "true" || echo "false")"
             R2_CHANNEL="$([[ "$INPUT_R2_CHANNEL" == "public" ]] && echo "public" || echo "staging")"
           else
             if [[ "$REF_TYPE" == "tag" || "$REF_NAME" == "main" || "$REF_NAME" == "master" ]]; then
-              SHOULD_RELEASE="true"
               SHOULD_R2="true"
             else
-              SHOULD_RELEASE="false"
               SHOULD_R2="false"
             fi
-            SHOULD_AAB="true"
+            SHOULD_RELEASE="false"
+            SHOULD_ARTIFACT="false"
+            SHOULD_AAB="false"
             R2_CHANNEL="staging"
           fi
 
           echo "name=${VER_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VER_CODE}" >> "$GITHUB_OUTPUT"
           echo "should_publish_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "should_upload_artifact=${SHOULD_ARTIFACT}" >> "$GITHUB_OUTPUT"
           echo "should_upload_r2=${SHOULD_R2}" >> "$GITHUB_OUTPUT"
           echo "r2_channel=${R2_CHANNEL}" >> "$GITHUB_OUTPUT"
           echo "should_build_aab=${SHOULD_AAB}" >> "$GITHUB_OUTPUT"
-          echo "Building Vô Úy Android v${VER_NAME} (versionCode=${VER_CODE}) | release=${SHOULD_RELEASE} | r2=${SHOULD_R2} (${R2_CHANNEL}) | playAab=${SHOULD_AAB}"
+          echo "Building Vô Úy Android v${VER_NAME} (versionCode=${VER_CODE}) | release=${SHOULD_RELEASE} | ghArtifact=${SHOULD_ARTIFACT} | r2=${SHOULD_R2} (${R2_CHANNEL}) | playAab=${SHOULD_AAB}"
 
       - name: Configure Firebase google-services.json (if secret provided)
         shell: bash
@@ -188,10 +196,16 @@ jobs:
             echo "KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
           fi
 
-      - name: Run Unit Tests (Direct + Play Flavors)
+      - name: Run Unit Tests
         shell: bash
+        env:
+          SHOULD_BUILD_AAB: ${{ steps.version.outputs.should_build_aab }}
         run: |
-          gradle testDirectDebugUnitTest testPlayDebugUnitTest --no-daemon --stacktrace
+          TEST_TASKS=("testDirectDebugUnitTest")
+          if [[ "$SHOULD_BUILD_AAB" == "true" ]]; then
+            TEST_TASKS+=("testPlayDebugUnitTest")
+          fi
+          gradle "${TEST_TASKS[@]}" --no-daemon --stacktrace
 
       - name: Build Signed Direct APK & Google Play AAB
         shell: bash
@@ -259,11 +273,12 @@ jobs:
           ls -lh dist/
 
       - name: Upload Direct APK Artifact
+        if: steps.version.outputs.should_upload_artifact == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: VoUy-Android-v${{ steps.version.outputs.name }}-Direct-APK
           path: ${{ steps.pkg.outputs.apk_file }}
-          retention-days: 30
+          retention-days: 7
 
       - name: Upload Google Play AAB Artifact (separate from GitHub Releases)
         if: steps.version.outputs.should_build_aab == 'true'
@@ -271,7 +286,7 @@ jobs:
         with:
           name: VoUy-Android-v${{ steps.version.outputs.name }}-Play-AAB
           path: ${{ steps.pkg.outputs.aab_file }}
-          retention-days: 30
+          retention-days: 7
 
       - name: Publish Direct APK to GitHub Releases
         if: steps.version.outputs.should_publish_release == 'true'
