@@ -398,8 +398,8 @@ jobs:
 
 
   notify-saoluu:
-    name: Báo kết quả Build & Deploy về Gemini/Telegram
-    needs: [build-and-push, deploy-vps]
+    name: Báo kết quả Build APK về Gemini/Telegram
+    needs: [build-and-test]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -407,9 +407,7 @@ jobs:
         env:
           WEBHOOK_URL: ${{ vars.SAOLUU_DEPLOY_WEBHOOK_URL || 'https://backup.vouy.io.vn/api/webhooks/vps-deploy' }}
           WEBHOOK_SECRET: ${{ secrets.VPS_DEPLOY_WEBHOOK_SECRET }}
-          BUILD_RESULT: ${{ needs.build-and-push.result }}
-          DEPLOY_RESULT: ${{ needs.deploy-vps.result }}
-          CONTAINER_NAME: ${{ vars.CONTAINER_NAME || 'vouy-android-hybrid' }}
+          BUILD_RESULT: ${{ needs.build-and-test.result }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           if [ -z "${WEBHOOK_SECRET:-}" ]; then
@@ -418,17 +416,18 @@ jobs:
           fi
           PAYLOAD=$(jq -n \
             --arg repo "${{ github.repository }}" \
-            --arg container "${CONTAINER_NAME}" \
+            --arg container "vouy-android-hybrid" \
+            --arg label "Vô Úy Android Hybrid APK" \
             --arg run_id "${{ github.run_id }}" \
             --arg run_number "${{ github.run_number }}" \
             --arg run_url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --arg build_result "${BUILD_RESULT}" \
-            --arg deploy_result "${DEPLOY_RESULT}" \
+            --arg deploy_result "${BUILD_RESULT}" \
             --arg branch "${{ github.ref_name }}" \
             --arg sha "${{ github.sha }}" \
             --arg commit_message "${COMMIT_MSG}" \
             --arg actor "${{ github.actor }}" \
-            '{repo:$repo,container:$container,run_id:$run_id,run_number:$run_number,run_url:$run_url,build_result:$build_result,deploy_result:$deploy_result,branch:$branch,sha:$sha,commit_message:$commit_message,actor:$actor}')
+            '{repo:$repo,container:$container,label:$label,run_id:$run_id,run_number:$run_number,run_url:$run_url,build_result:$build_result,deploy_result:$deploy_result,branch:$branch,sha:$sha,commit_message:$commit_message,actor:$actor}')
           curl -fsSL --max-time 25 -X POST "${WEBHOOK_URL}" \
             -H "Content-Type: application/json" \
             -H "x-vps-deploy-secret: ${WEBHOOK_SECRET}" \
