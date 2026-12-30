@@ -579,24 +579,50 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         binding.contentArea.invalidate()
         wv.invalidate()
         wv.postInvalidateOnAnimation()
-        // Kích 1 nhịp composite vô hình qua requestAnimationFrame (không đổi scroll/layout/transform)
-        // để ép Chromium vẽ lại GPU surface sau khi quay lại từ Recent Apps
+        // Đổi alpha cực nhỏ rồi trả lại ở frame kế tiếp: buộc HWUI dựng lại layer của WebView
+        // (mắt thường không thấy) – tương đương hiệu ứng "chạm vào màn hình là hiện lại"
+        wv.alpha = 0.999f
+        wv.postOnAnimation { wv.alpha = 1f }
+        // Kích composite vô hình cho cả trang chính lẫn các iframe đang hiển thị (content/radio/blog/home):
+        // ảnh chụp lỗi cho thấy header của trang chính vẫn vẽ nhưng vùng iframe bên dưới trống,
+        // nên phải ép từng iframe tạo lại compositor layer.
         wv.evaluateJavascript(
             """
             (function(){
                 if (typeof requestAnimationFrame !== 'function') return;
+                function nudgeDoc(doc){
+                    try {
+                        var root = doc.body || doc.documentElement;
+                        if (!root) return;
+                        var el = doc.getElementById('vouy-repaint-nudge');
+                        if (!el) {
+                            el = doc.createElement('div');
+                            el.id = 'vouy-repaint-nudge';
+                            el.setAttribute('aria-hidden', 'true');
+                            el.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;pointer-events:none;z-index:-9999;opacity:0.001;';
+                            root.appendChild(el);
+                        }
+                        el.textContent = el.textContent === '1' ? '0' : '1';
+                    } catch (e) {}
+                }
                 requestAnimationFrame(function(){
-                    var root = document.body || document.documentElement;
-                    if (!root) return;
-                    var el = document.getElementById('vouy-repaint-nudge');
-                    if (!el) {
-                        el = document.createElement('div');
-                        el.id = 'vouy-repaint-nudge';
-                        el.setAttribute('aria-hidden', 'true');
-                        el.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;pointer-events:none;z-index:-9999;opacity:0.001;';
-                        root.appendChild(el);
+                    nudgeDoc(document);
+                    var frames = document.querySelectorAll('iframe');
+                    for (var i = 0; i < frames.length; i++) {
+                        var f = frames[i];
+                        try {
+                            var cs = getComputedStyle(f);
+                            if (cs.display === 'none' || cs.visibility === 'hidden' || f.offsetWidth === 0) continue;
+                            var prev = f.style.transform;
+                            f.style.transform = 'translateZ(0)';
+                            void f.offsetHeight;
+                            (function(frame, p){
+                                requestAnimationFrame(function(){ frame.style.transform = p; });
+                            })(f, prev);
+                            if (f.contentDocument) nudgeDoc(f.contentDocument);
+                            if (f.contentWindow) f.contentWindow.postMessage({ type: 'vouy-repaint-nudge' }, '*');
+                        } catch (e) {}
                     }
-                    el.textContent = el.textContent === '1' ? '0' : '1';
                 });
             })();
             """.trimIndent(),
