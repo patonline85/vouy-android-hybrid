@@ -182,6 +182,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
     private var currentWebRouteMode: String = "home"
     private var currentWebRouteHost: String = "vouy.io.vn"
     private var isActivityResumed: Boolean = false
+    private var wasPausedInBackground: Boolean = false
+    private var webViewRepaintRunnable: Runnable? = null
+    private var webViewDelayedRepaintRunnable: Runnable? = null
     private var isFullPlayerShowing: Boolean = false
     private var fullPlayerSheet: BottomSheetDialog? = null
     private var lastToolAutoHideMs: Long = 0L
@@ -475,6 +478,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         super.onResume()
         isActivityResumed = true
         binding.mainWebView.onResume()
+        if (wasPausedInBackground) {
+            scheduleWebViewRepaintIfVisible()
+        }
         updateOfflineBanner(!offlineInterceptor.isNetworkAvailable())
         if (getSavedThemePreference() == THEME_SYSTEM) {
             val osDark = isSystemDarkMode()
@@ -518,13 +524,84 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && wasPausedInBackground) {
+            wasPausedInBackground = false
+            scheduleWebViewRepaintIfVisible()
+        }
+    }
+
     override fun onPause() {
         isActivityResumed = false
+        wasPausedInBackground = true
+        cancelScheduledWebViewRepaint()
         ZenAudioSpectrum.isAnalysisActive = false
         binding.zenTopVisualizer.pauseAnimationImmediate()
         CookieManager.getInstance().flush()
-        binding.mainWebView.onPause()
+        // Không gọi mainWebView.onPause() để tránh Chromium WebView đóng băng/thu hồi GPU surface trên HyperOS/MIUI khi chuyển app qua lại;
+        // âm thanh Pháp Thoại nền đã do VouyAudioService (Jetpack Media3) quản lý độc lập.
         super.onPause()
+    }
+
+    private fun cancelScheduledWebViewRepaint() {
+        webViewRepaintRunnable?.let {
+            binding.mainWebView.removeCallbacks(it)
+            mainHandler.removeCallbacks(it)
+        }
+        webViewDelayedRepaintRunnable?.let { mainHandler.removeCallbacks(it) }
+        webViewRepaintRunnable = null
+        webViewDelayedRepaintRunnable = null
+    }
+
+    private fun scheduleWebViewRepaintIfVisible() {
+        if (isFinishing || isDestroyed || isLibraryVisible) return
+        cancelScheduledWebViewRepaint()
+        val immediate = Runnable {
+            if (!isFinishing && !isDestroyed && !isLibraryVisible) {
+                nudgeWebViewCompositor()
+            }
+        }
+        val delayed = Runnable {
+            if (!isFinishing && !isDestroyed && !isLibraryVisible) {
+                nudgeWebViewCompositor()
+            }
+        }
+        webViewRepaintRunnable = immediate
+        webViewDelayedRepaintRunnable = delayed
+        binding.mainWebView.post(immediate)
+        mainHandler.postDelayed(delayed, 140L)
+    }
+
+    private fun nudgeWebViewCompositor() {
+        val wv = binding.mainWebView
+        if (wv.visibility != View.VISIBLE || isLibraryVisible) return
+        binding.contentArea.invalidate()
+        wv.invalidate()
+        wv.postInvalidateOnAnimation()
+        // Kích 1 nhịp composite vô hình qua requestAnimationFrame (không đổi scroll/layout/transform)
+        // để ép Chromium vẽ lại GPU surface sau khi quay lại từ Recent Apps
+        wv.evaluateJavascript(
+            """
+            (function(){
+                if (typeof requestAnimationFrame !== 'function') return;
+                requestAnimationFrame(function(){
+                    var root = document.body || document.documentElement;
+                    if (!root) return;
+                    var el = document.getElementById('vouy-repaint-nudge');
+                    if (!el) {
+                        el = document.createElement('div');
+                        el.id = 'vouy-repaint-nudge';
+                        el.setAttribute('aria-hidden', 'true');
+                        el.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;pointer-events:none;z-index:-9999;opacity:0.001;';
+                        root.appendChild(el);
+                    }
+                    el.textContent = el.textContent === '1' ? '0' : '1';
+                });
+            })();
+            """.trimIndent(),
+            null
+        )
     }
 
     private fun resetGestureTracking() {
@@ -605,6 +682,7 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         lotusPulseAnimator = null
         updateDownloadJob?.cancel()
         unregisterNetworkMonitor()
+        cancelScheduledWebViewRepaint()
         mainHandler.removeCallbacksAndMessages(null)
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
@@ -676,6 +754,9 @@ class MainActivity : AppCompatActivity(), VouyAndroidBridge.BridgeCallbacks {
         @Suppress("DEPRECATION")
         if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
             WebSettingsCompat.setForceDark(wv.settings, WebSettingsCompat.FORCE_DARK_OFF)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.OFF_SCREEN_PRERASTER)) {
+            WebSettingsCompat.setOffscreenPreRaster(wv.settings, true)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
